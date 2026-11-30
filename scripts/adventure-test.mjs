@@ -107,7 +107,9 @@ const frames = (page, n = 3) => page.evaluate((n) => new Promise((r) => { let i 
   await waitFor(page, () => document.getElementById('dialogue').hidden);
 
   // 3. gold coins
-  const coins = await page.evaluate(() => window.__ltwe.adventure.coins.map((c) => ({ id: c.id, x: c.x, z: c.z })));
+  // Milestone C trail only (Milestone E adds later trails and hidden coins: covered by milestone-e-test)
+  const coins = await page.evaluate(() => window.__ltwe.adventure.coins.filter((c) => c.group === 'p1').map((c) => ({ id: c.id, x: c.x, z: c.z })));
+  const leftP1 = (pg) => pg.evaluate(() => window.__ltwe.adventure.coins.filter((c) => c.group === 'p1' && !c.taken).length);
   check('coin trail exists', coins.length >= 10, `${coins.length} coins`);
   let goldBefore = (await S(page)).gold;
   // walk into the first coin for real (not teleport onto it)
@@ -123,12 +125,12 @@ const frames = (page, n = 3) => page.evaluate((n) => new Promise((r) => { let i 
   }
   await page.waitForTimeout(500);
   s = await S(page);
-  check('all coins collected once', s.coinsLeft === 0 && s.coins.length === coins.length && s.gold === coins.length * 10, `gold ${s.gold}, left ${s.coinsLeft}`);
+  check('all coins collected once', (await leftP1(page)) === 0 && s.coins.length === coins.length && s.gold === coins.length * 10, `gold ${s.gold}, left ${s.coinsLeft}`);
   for (const c of coins.slice(0, 4)) { await tp(page, c.x, c.z); await frames(page, 2); }
   check('revisiting coins gives nothing', (await S(page)).gold === coins.length * 10);
   await page.evaluate(() => { window.__ltwe.player.respawn(); });
   await frames(page, 3);
-  check('coins stay collected after respawn', (await S(page)).coinsLeft === 0);
+  check('coins stay collected after respawn', (await leftP1(page)) === 0);
 
   // 4. reload: coins + dialogue + era persist
   await page.evaluate(() => window.__ltwe.adventure.persist());
@@ -137,7 +139,7 @@ const frames = (page, n = 3) => page.evaluate((n) => new Promise((r) => { let i 
   await page.click('#start-btn');
   await page.waitForTimeout(800);
   s = await S(page);
-  check('reload: gold/coins/dialogue/era restored', s.gold === coins.length * 10 && s.coinsLeft === 0 && s.flags.introDialogue && s.eraK === 1 && s.modal === 'none');
+  check('reload: gold/coins/dialogue/era restored', s.gold === coins.length * 10 && (await leftP1(page)) === 0 && s.flags.introDialogue && s.eraK === 1 && s.modal === 'none');
   const pr = await page.evaluate(() => ({ x: window.__ltwe.player.pos.x, z: window.__ltwe.player.pos.z }));
   check('reload: explorer restored near last safe position', Math.hypot(pr.x - 160, pr.z + 249) > 20, JSON.stringify(pr));
   for (const c of coins) { await tp(page, c.x, c.z); await frames(page, 2); }
@@ -178,7 +180,7 @@ const frames = (page, n = 3) => page.evaluate((n) => new Promise((r) => { let i 
   // software rendering can take ~1 s per frame: wait for the state change, not a fixed delay
   await waitFor(page, () => window.__ltwe.adventure.debugState().flags.treasure, null, 30000).catch(() => {});
   s = await S(page);
-  check('treasure taken: +50 gold, objective explore', s.flags.treasure && s.gold === coins.length * 10 + 50 && s.objective === 'explore');
+  check('treasure taken: +50 gold, objective p2go (Milestone E: on to puzzle 2)', s.flags.treasure && s.gold === coins.length * 10 + 50 && s.objective === 'p2go');
   check('landmark discovered: Hidden Chamber', s.discovered.includes('The Hidden Chamber'));
 
   // 6. reload: puzzle stays solved, door stays open

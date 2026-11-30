@@ -13,7 +13,8 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 const base = process.argv[2] ?? 'http://localhost:4173/laws-tours-world-explorer/';
-const url = base + '?quality=low';
+// Milestone D tests the speech-synthesis path (now the fallback): force it
+const url = base + '?quality=low&synthvoice';
 mkdirSync('test-output', { recursive: true });
 function findChrome() {
   if (process.env.CHROME_PATH) return process.env.CHROME_PATH;
@@ -180,7 +181,8 @@ const visible = (page, sel) => page.evaluate((sel) => { const e = document.query
     const sc = window.__ltwe.adventure.killa.root.getScene();
     return { roofs: sc.getMeshByName('eraRoofs').isEnabled(), rubble: sc.getMeshByName('rubble').isEnabled(), soil: sc.getMeshByName('eraSoil').isEnabled() };
   });
-  check('A17 cinematic shows the present-day ruins first (elevated view)', s.eraK < 0.05 && before.rubble && !before.roofs && !before.soil && (await page.evaluate(() => window.__ltwe.camera.cam.radius)) > 60);
+  const rad17 = await page.evaluate(() => window.__ltwe.camera.cam.radius);
+  check('A17 cinematic shows the present-day ruins first (elevated view)', s.eraK < 0.05 && before.rubble && !before.roofs && !before.soil && rad17 > 60, `eraK ${s.eraK} cine ${s.cine} ${JSON.stringify(before)} radius ${rad17}`);
   await page.screenshot({ path: 'test-output/d3-ruins-before.png' });
   await waitFor(page, () => window.__ltwe.adventure.debugState().cine >= 5.7, null, 180000);
   await page.screenshot({ path: 'test-output/d4-living-city.png' });
@@ -195,7 +197,7 @@ const visible = (page, sel) => page.evaluate((sel) => { const e = document.query
       crops: m('eraCrops').isEnabled() && Math.abs(m('eraCrops').position.y) < 1e-6,
       soil: m('eraSoil').isEnabled(),
       rubble: m('rubble').isEnabled(),
-      people: m('villagerBodies').isEnabled(),
+      people: window.__ltwe.adventure.villagers.present,
       smoke: sc.particleSystems.find((p) => p.name === 'hearthSmoke').isStarted(),
     };
   });
@@ -421,7 +423,8 @@ const visible = (page, sel) => page.evaluate((sel) => { const e = document.query
   await page.tap('#start-btn');
   await page.waitForTimeout(1500);
   s = await S(page);
-  check('D16 completed C save loads: door open, treasure kept, no intro, no arrow', s.doorOpen && s.flags.treasure && s.gold === 210 && s.modal === 'none' && !s.nav.shown && s.eraK === 1);
+  // Milestone E: a finished C/D adventure continues to puzzle 2, so the arrow now leads to the Three Windows
+  check('D16 completed C save loads: door open, treasure kept, no intro, on to puzzle 2', s.doorOpen && s.flags.treasure && s.gold === 210 && s.modal === 'none' && s.objective === 'p2go' && s.eraK === 1, `${s.objective} nav ${JSON.stringify(s.nav)}`);
   // (c) C save before the transformation, part-way down the trail (past Killa's usual spot)
   await page.goto(url);
   await page.waitForSelector('#start-btn:not([hidden])', { timeout: 180000 });

@@ -63,6 +63,8 @@ export class Villagers {
   /** masons' chisel taps (positional sound hook) */
   onTap: ((x: number, y: number, z: number) => void) | null = null;
   get count() { return this.people.length; }
+  /** visible in the scene (the living city) */
+  get present() { return this.visible > 0.001; }
 
   constructor(scene: Scene, private world: CollisionWorld) {
     const r = rand(777);

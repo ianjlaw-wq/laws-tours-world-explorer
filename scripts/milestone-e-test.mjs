@@ -385,6 +385,32 @@ if (want('saves')) {
   await b.ctx.close();
 }
 
+if (want('voice')) {
+  console.log('\n== Killa voice clips ==');
+  const { ctx, page } = await open();
+  const r = await G(page, async () => {
+    const v = window.__ltwe.adventure.voice;
+    const line = 'Allillanchu! Hello, traveller, and welcome to Machu Picchu. My name is Killa.';
+    v.unlock();
+    let ended = false;
+    v.speak({ text: line }, () => { ended = true; });
+    const mode = v.lastMode;
+    const src = v.el && v.el.src;
+    const res = src ? await fetch(src) : null;
+    const t0 = performance.now();
+    while (!ended && performance.now() - t0 < 20000) await new Promise((r) => setTimeout(r, 200));
+    v.stop();
+    v.speak({ text: 'A line that has no recorded clip.' }, () => {});
+    const fallback = v.lastMode;
+    v.stop();
+    return { mode, ok: res && res.ok, type: res && res.headers.get('content-type'), ended, recorded: v.recorded, fallback, hasSynth: !!window.speechSynthesis };
+  });
+  check('recorded clips bundled and used for known lines', r.recorded && r.mode === 'clip' && r.ok, JSON.stringify(r));
+  check('clip plays to the end (dialogue advances)', r.ended);
+  check('unknown lines fall back to speech synthesis', r.fallback === 'synth' || !r.hasSynth, `${r.fallback} (speechSynthesis ${r.hasSynth ? 'present' : 'absent'})`);
+  await ctx.close();
+}
+
 if (want('life')) {
   console.log('\n== Wildlife and inhabitants ==');
   const lsave = {
@@ -425,7 +451,7 @@ if (want('life')) {
   await G(page, () => { const c = window.__ltwe.camera.cam; c.beta = 1.15; c.radius = 14; });
   await frames(page, 40);
   await page.screenshot({ path: 'test-output/e-farmers.png' });
-  await tele(page, 26, -2, 0.4);
+  await tele(page, -2, 16, Math.PI);
   await frames(page, 40);
   await page.screenshot({ path: 'test-output/e-inhabitants.png' });
   // look up at the condors

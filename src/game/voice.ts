@@ -45,14 +45,15 @@ function scoreVoice(v: SpeechSynthesisVoice): number {
 export class DialogueVoice {
   readonly supported: boolean;
   /** recorded (pre-generated) clips are available */
-  readonly recorded = Object.keys(CLIPS).length > 0;
+  // `?synthvoice` forces the browser's speech synthesis (comparison / testing the fallback)
+  readonly recorded = Object.keys(CLIPS).length > 0 && !/[?&]synthvoice\b/.test(location.search);
   /** playback volume 0..1 */
   volume = 1;
   /** called with true while a line is audible (to duck the ambience) */
   onSpeaking: ((on: boolean) => void) | null = null;
   /** what is currently used: 'clip' or 'synth' (tests / settings text) */
   lastMode: 'clip' | 'synth' | '' = '';
-  private el: HTMLAudioElement | null = null;
+  el: HTMLAudioElement | null = null;
   enabled = true;
   status: VoiceStatus = 'idle';
   /** called whenever `status` changes */
@@ -133,7 +134,7 @@ export class DialogueVoice {
     this.stop();
     this.current = { line, onEnd };
     if (!this.enabled || this.status === 'blocked') return false;
-    const clip = line.clip ?? clipFor(line.text);
+    const clip = line.clip ?? (this.recorded ? clipFor(line.text) : null);
     if (clip) return this.playClip(clip, line, onEnd);
     return this.speakSynth(line, onEnd);
   }
