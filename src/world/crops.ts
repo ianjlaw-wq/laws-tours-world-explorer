@@ -121,7 +121,7 @@ export function potatoMesh(scene: Scene, name: string): Mesh {
   const r = rng(5);
   const parts: Mesh[] = [];
   for (let k = 0; k < 3; k++) {
-    const s = MeshBuilder.CreateSphere('pot', { diameter: 0.42, segments: 3 }, scene);
+    const s = MeshBuilder.CreateIcoSphere('pot', { radius: 0.21, subdivisions: 1 }, scene); // 20 triangles
     s.scaling.set(1 + r() * 0.3, 0.55 + r() * 0.2, 1 + r() * 0.3);
     s.position.set((r() - 0.5) * 0.2, 0.14 + r() * 0.05, (r() - 0.5) * 0.2);
     s.bakeCurrentTransformIntoVertices();
@@ -131,7 +131,7 @@ export function potatoMesh(scene: Scene, name: string): Mesh {
     }));
   }
   for (let k = 0; k < 2; k++) {
-    const f = MeshBuilder.CreateSphere('flower', { diameter: 0.06, segments: 2 }, scene);
+    const f = MeshBuilder.CreatePolyhedron('flower', { type: 1, size: 0.035 }, scene); // 8 triangles
     f.position.set((r() - 0.5) * 0.3, 0.34, (r() - 0.5) * 0.3);
     f.bakeCurrentTransformIntoVertices();
     parts.push(colour(f, [0.78, 0.72, 0.9]));

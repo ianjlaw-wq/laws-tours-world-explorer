@@ -37,7 +37,7 @@ carved doorway → Turning Stones → hidden chamber. The cinematic can be repla
 - Needs real-phone checks: voice choice/quality and autoplay behaviour on Android Chrome, frame-time
   spikes with `?fps`, readability of the cinematic on a small screen.
 
-## Milestone E: the living world (implemented; awaiting Android testing)
+## Milestone E: the living world (tested on Android by the owner)
 - Running: RUN toggle button (touch), Shift / R (keyboard); 6.0 m/s vs 2.9 m/s walking, no
   stamina; running cadence, arm and backpack motion; downhill stays grounded. Sun Gate → Guardhouse
   takes 36 s running vs 75 s walking in the headless test.
@@ -62,5 +62,37 @@ carved doorway → Turning Stones → hidden chamber. The cinematic can be repla
   - RUN button reachability with a thumb, and clip playback and autoplay on Android Chrome;
   - readability of the puzzle panels on a small screen.
 
-## Milestone F (not started; awaiting the owner's go-ahead)
+## Milestone F: realism, performance and fixes (implemented; awaiting Android testing)
+- Artefact niche puzzle fixed. Root cause: cycling one niche passed through every treasure and
+  *took* a treasure out of any other niche it was standing in, so placing one made another vanish.
+  Now each niche only offers treasures that are not standing elsewhere; placements are saved as
+  they happen and sanitised on load. A touch-driven regression test checks that the models are
+  actually rendered (not just the save flags) after 1, 2 and 3 placements, rapid taps and a reload.
+- Performance (headless measurements, not phone timings): active triangles per view cut from
+  ~0.96-1.52 M to ~0.56-0.80 M (potato and crop meshes, coins, tree trunks, villager and animal
+  parts rebuilt with far fewer triangles); fewer cloud cards. Adaptive quality now needs two slow
+  3 s windows in a row, never steps back up (no oscillation) and first refreshes shadows only every
+  3rd frame. New **Graphics: Quality / Performance** setting (saved with the preferences).
+- Architecture: new original masonry textures - fitted ashlar for temples and fine walls, field
+  stone in clay mortar for ordinary walls and terraces (`scripts/generate-masonry.mjs`); old photo
+  wall textures removed. Thatch roofs are now thick, rounded shells with ragged eaves, hips,
+  weathered colour variation and a visible underside instead of stepped prisms.
+- Landscape and light: far terrain low-pass filtered (rounded ridges instead of spikes), drier and
+  less saturated grass, streaked granite cliffs, mottled cloud-forest canopy, aerial perspective,
+  colour grading (warm highlights, cool shadows, lower saturation) inside the material shaders,
+  stronger warm sun with less flat ambient, larger valley cloud banks.
+- Condors rebuilt: broad wings with seven separated upturned primaries, silver-white upper
+  secondaries, white ruff, bare head and hooked beak, fanned tail; thermal soaring with banking,
+  long glides between thermals, rare wingbeats and close passes over the city.
+- Pronunciation: "Machu Picchu" respelled so the phonemiser says /ˈmɑːtʃuː ˈpiːktʃuː/ instead of
+  /ˈpɪkuː/; Intihuatana, Intipunku, Huayna Picchu, Killa and Allillanchu reviewed. Six clips
+  regenerated. Checked from the phoneme output only, not by listening.
+- Ambience: foliage rustle bed, sparrow song, tinamou whistles at the forest edge, swallows,
+  crickets on the lower terraces and a rare distant raptor cry, all quiet, panned and ducked under
+  Killa's voice.
+- Needs real-phone checks: `?fps` in the plaza (Quality and Performance), the new roofs and stone
+  at phone resolution, the Picchu pronunciation by ear, the niche puzzle and Continue after a
+  partial placement.
+
+## Milestone G (not started; awaiting the owner's go-ahead)
 

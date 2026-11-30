@@ -22,6 +22,13 @@ export class Ambience {
   private lx = 0; private ly = 0; private lz = 0; private lyaw = 0;
   private indoor = false;
   private murmurTimer = 3;
+  // Milestone F: richer natural ambience
+  private rustleGain: GainNode | null = null;
+  private songTimer = 6;
+  private insectTimer = 9;
+  private raptorTimer = 70;
+  private edge = 0;
+  private high = 0;
   private noise: AudioBuffer | null = null;
   private birdTimer = 0;
   private fluteTimer = 4;
@@ -136,6 +143,31 @@ export class Ambience {
     this.roomGain.gain.value = 0;
     osc.connect(this.roomGain).connect(this.master);
     osc.start();
+
+    // Foliage rustle: high, airy noise that swells with the wind gusts
+    const fsrc = ctx.createBufferSource();
+    fsrc.buffer = this.noise;
+    fsrc.loop = true;
+    fsrc.playbackRate.value = 1.13;
+    const fhp = ctx.createBiquadFilter();
+    fhp.type = 'highpass';
+    fhp.frequency.value = 2600;
+    const fpk = ctx.createBiquadFilter();
+    fpk.type = 'peaking';
+    fpk.frequency.value = 5200;
+    fpk.gain.value = 4;
+    const fGust = ctx.createGain();
+    fGust.gain.value = 0.5;
+    const glfo = ctx.createOscillator();
+    glfo.frequency.value = 0.09;
+    const glfoG = ctx.createGain();
+    glfoG.gain.value = 0.5;
+    glfo.connect(glfoG).connect(fGust.gain);
+    this.rustleGain = ctx.createGain();
+    this.rustleGain.gain.value = 0.012;
+    fsrc.connect(fhp).connect(fpk).connect(fGust).connect(this.rustleGain).connect(this.env);
+    fsrc.start(0, 0.3);
+    glfo.start();
   }
 
   private echoWet: GainNode | null = null;
@@ -170,6 +202,10 @@ export class Ambience {
     this.riverGain!.gain.setTargetAtTime(indoor ? 0 : 0.015 + edge * 0.09, t, 1);
     this.villageGain!.gain.setTargetAtTime(this.era && !indoor ? 0.025 : 0, t, 1.5);
     this.roomGain!.gain.setTargetAtTime(indoor ? 0.012 : 0, t, 0.6);
+    // foliage: most noticeable on the forested slopes around the site, quieter on the high ridge
+    this.rustleGain?.gain.setTargetAtTime(indoor ? 0 : 0.008 + edge * 0.018 + (1 - high) * 0.004, t, 1.2);
+    this.edge = edge;
+    this.high = high;
     this.envLp!.frequency.setTargetAtTime(indoor ? 900 : 18000, t, 0.4);
     this.echoWet!.gain.setTargetAtTime(indoor ? 0.45 : 0, t, 0.3);
     this.indoor = indoor;
@@ -257,6 +293,23 @@ export class Ambience {
     if (this.birdTimer <= 0) {
       this.birdTimer = 3 + Math.random() * 8;
       if (!this.indoor) this.chirp();
+    }
+    if (!this.indoor) {
+      this.songTimer -= dt;
+      if (this.songTimer <= 0) {
+        this.songTimer = 7 + Math.random() * 16;
+        const p = Math.random();
+        if (p < 0.45) this.sparrowSong();
+        else if (p < 0.7 && this.edge > 0.2) this.tinamou();
+        else this.swallows();
+      }
+      this.insectTimer -= dt;
+      if (this.insectTimer <= 0) {
+        this.insectTimer = 6 + Math.random() * 14;
+        if (this.high < 0.5) this.crickets();
+      }
+      this.raptorTimer -= dt;
+      if (this.raptorTimer <= 0) { this.raptorTimer = 80 + Math.random() * 120; this.raptor(); }
     }
     if (this.era) {
       this.fluteTimer -= dt;
@@ -432,6 +485,92 @@ export class Ambience {
     if (!this.ready()) return;
     const t = this.ctx!.currentTime;
     [659.25, 987.77].forEach((f, i) => this.tone(f, t + i * 0.09, 0.5, 0.035));
+  }
+
+  /** Panned source on the environment bus (helper for one-shot calls). */
+  private panned(spread = 1.6, gain = 1): AudioNode {
+    const ctx = this.ctx!;
+    const pan = ctx.createStereoPanner();
+    pan.pan.value = (Math.random() - 0.5) * spread;
+    const g = ctx.createGain();
+    g.gain.value = gain;
+    pan.connect(g).connect(this.env!);
+    return pan;
+  }
+
+  /** Two or three clear whistles and a short trill (in the style of the rufous-collared sparrow). */
+  private sparrowSong() {
+    const ctx = this.ctx!;
+    const dest = this.panned(1.6, 0.8 + Math.random() * 0.4);
+    const t0 = ctx.currentTime + 0.05;
+    const f0 = 3400 + Math.random() * 900;
+    const notes = 2 + Math.floor(Math.random() * 2);
+    let t = t0;
+    for (let i = 0; i < notes; i++) {
+      const o = this.tone(f0 * (i === 1 ? 0.82 : 1), t, 0.22, 0.018, 'sine', dest);
+      o.frequency.linearRampToValueAtTime(f0 * (i === 1 ? 0.76 : 1.04), t + 0.2);
+      t += 0.3;
+    }
+    for (let i = 0; i < 6; i++) this.tone(f0 * 1.15, t + i * 0.045, 0.035, 0.01, 'sine', dest);
+  }
+
+  /** Distant, tremulous descending whistle from the forest below (tinamou-like). */
+  private tinamou() {
+    const ctx = this.ctx!;
+    const dest = this.panned(1.8, 0.7);
+    const t = ctx.currentTime + 0.05;
+    const f = 1150 + Math.random() * 250;
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    const vib = ctx.createOscillator();
+    const vg = ctx.createGain();
+    vib.frequency.value = 7;
+    vg.gain.value = 18;
+    vib.connect(vg).connect(o.frequency);
+    o.frequency.setValueAtTime(f, t);
+    o.frequency.linearRampToValueAtTime(f * 0.86, t + 1.1);
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(0.014, t + 0.25);
+    g.gain.linearRampToValueAtTime(0, t + 1.2);
+    o.connect(g).connect(dest);
+    o.start(t); vib.start(t);
+    o.stop(t + 1.25); vib.stop(t + 1.25);
+  }
+
+  /** Swallows twittering overhead: quick, rising chips. */
+  private swallows() {
+    const ctx = this.ctx!;
+    const dest = this.panned(1.8, 0.7);
+    const t0 = ctx.currentTime + 0.05;
+    const n = 4 + Math.floor(Math.random() * 6);
+    for (let i = 0; i < n; i++) {
+      const t = t0 + i * (0.08 + Math.random() * 0.12);
+      const f = 4200 + Math.random() * 1600;
+      const o = this.tone(f, t, 0.05, 0.008, 'triangle', dest);
+      o.frequency.exponentialRampToValueAtTime(f * 1.25, t + 0.045);
+    }
+  }
+
+  /** Soft cricket pulses in warm grass. */
+  private crickets() {
+    const ctx = this.ctx!;
+    const dest = this.panned(1.2, 0.5);
+    const t0 = ctx.currentTime + 0.05;
+    const f = 4300 + Math.random() * 500;
+    const bursts = 3 + Math.floor(Math.random() * 5);
+    for (let b = 0; b < bursts; b++) for (let i = 0; i < 4; i++) this.tone(f, t0 + b * 0.42 + i * 0.03, 0.018, 0.004, 'sine', dest);
+  }
+
+  /** Rare, distant raptor call from high above (a falling "kee-ah"). */
+  private raptor() {
+    const ctx = this.ctx!;
+    const dest = this.panned(1.4, 0.55);
+    const t = ctx.currentTime + 0.05;
+    for (let i = 0; i < 2; i++) {
+      const o = this.tone(2600, t + i * 0.55, 0.42, 0.012, 'sawtooth', dest);
+      o.frequency.setValueAtTime(2700, t + i * 0.55);
+      o.frequency.exponentialRampToValueAtTime(1700, t + i * 0.55 + 0.4);
+    }
   }
 
   private chirp() {

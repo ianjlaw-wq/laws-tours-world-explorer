@@ -33,10 +33,18 @@ OUT = os.path.join(ROOT, "public", "voice")
 
 # Pronunciation help for Quechua words (respelled for the English phonemiser; subtitles keep the
 # real spelling).
+# Checked against the phonemiser's output (k.tokenizer.phonemize):
+#   "Machu Picchu" as written -> /ˈmætʃuː ˈpɪkuː/ ("MATCH-oo PICK-oo": wrong, the ch is lost)
+#   "Mahchoo Peekchoo"        -> /ˈmɑːtʃuː ˈpiːktʃuː/ ("MAH-choo PEEK-choo")
+#   "Eentee-wah-tahna"        -> /ˈiːntiːwˈɑːtˈɑːnə/ (Quechua: een-tee-wah-TAH-nah)
 RESPELL = {
+    r"\bMachu Picchu\b": "Mahchoo Peekchoo",
+    r"\bHuayna Picchu\b": "Wayna Peekchoo",
+    r"\bPicchu\b": "Peekchoo",
+    r"\bIntipunku\b": "Eentee Poonkoo",
     r"\bAllillanchu\b": "Ah-yee-yahn-choo",
     r"\bKilla\b": "Keeya",
-    r"\bIntihuatana\b": "Inti-wah-tah-nah",
+    r"\bIntihuatana\b": "Eentee-wah-tahna",
     r"\bSapa Inca\b": "Sahpa Inca",
 }
 
@@ -58,8 +66,15 @@ def main():
     lines = json.load(open(os.path.join(ROOT, "voice", "lines.json")))
     os.makedirs(OUT, exist_ok=True)
     k = Kokoro(os.path.join(CACHE, "kokoro-v1.0.onnx"), os.path.join(CACHE, "voices-v1.0.bin"))
+    # LTWE_ONLY=<regex>: regenerate only matching lines (others keep their existing clips)
+    only = os.environ.get("LTWE_ONLY")
+    mpath = os.path.join(ROOT, "src", "game", "voice-manifest.json")
+    old = json.load(open(mpath)) if os.path.exists(mpath) else {}
     manifest = {}
     for h, text in lines.items():
+        if only and not re.search(only, text) and h in old and os.path.exists(os.path.join(OUT, f"{h}.mp3")):
+            manifest[h] = old[h]
+            continue
         path = os.path.join(OUT, f"{h}.mp3")
         samples, sr = k.create(speakable(text), voice=VOICE, speed=SPEED, lang="en-us")
         samples = trim(np.asarray(samples, dtype=np.float32), sr)
@@ -68,12 +83,12 @@ def main():
         samples = np.concatenate([np.zeros(int(0.15 * sr), dtype=np.float32), samples])
         sf.write(path, samples, sr, format="MP3", compression_level=0.6)
         manifest[h] = round(len(samples) / sr, 2)
-        print(f"{h}  {manifest[h]:5.1f}s  {text[:60]}")
+        print(f"{h}  {manifest[h]:5.1f}s  {text[:60]}\n          phonemes: {k.tokenizer.phonemize(speakable(text), 'en-us')[:110]}")
     # remove clips for lines that no longer exist
     for f in os.listdir(OUT):
         if f.endswith(".mp3") and f[:-4] not in manifest:
             os.remove(os.path.join(OUT, f))
-    json.dump(manifest, open(os.path.join(ROOT, "src", "game", "voice-manifest.json"), "w"), indent=1, sort_keys=True)
+    json.dump(manifest, open(mpath, "w"), indent=1, sort_keys=True)
     total = sum(os.path.getsize(os.path.join(OUT, f)) for f in os.listdir(OUT))
     print(f"{len(manifest)} clips, {total / 1024:.0f} KB, voice {VOICE}")
 

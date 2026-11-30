@@ -143,6 +143,8 @@ export class Adventure {
   modal: Modal = 'none';
   readonly voice = new DialogueVoice();
   readonly prefs: Prefs = loadPrefs();
+  /** set by main: apply the graphics mode (true = performance) */
+  onGraphics: ((perf: boolean) => void) | null = null;
   readonly d: AdventureDeps;
   /** puzzles 2-4 and the finale */
   readonly quests: Quests;
@@ -1163,6 +1165,7 @@ export class Adventure {
     $('set-voice').textContent = !canSpeak ? 'Not supported' : p.voice ? 'On' : 'Off';
     $('set-subs').textContent = p.subs ? 'On' : 'Off (shown when voice is off)';
     $('set-sound').textContent = p.sound ? 'On' : 'Off';
+    $('set-gfx').textContent = p.gfx === 'performance' ? 'Performance' : 'Quality';
     ($('set-voicevol') as HTMLInputElement).value = String(Math.round(p.voiceVol * 100));
     ($('set-ambvol') as HTMLInputElement).value = String(Math.round(p.ambVol * 100));
     $('set-voice-name').textContent = canSpeak
@@ -1225,10 +1228,10 @@ export class Adventure {
       this.coins.push({ id: c.id, x: c.x, y, z: c.z, taken: this.save.coins.includes(c.id), anim: -1, group: c.group });
     }
 
-    const disc = MeshBuilder.CreateCylinder('coinDisc', { height: 0.05, diameter: 0.42, tessellation: 24 }, scene);
-    const rim = MeshBuilder.CreateTorus('coinRim', { diameter: 0.4, thickness: 0.05, tessellation: 24 }, scene);
-    const boss = MeshBuilder.CreateCylinder('coinBoss', { height: 0.07, diameter: 0.16, tessellation: 12 }, scene);
-    const coin = Mesh.MergeMeshes([disc, rim, boss], true)!;
+    // one lathed profile: raised rim, recessed face and a central boss (~330 triangles; was ~1400)
+    const prof = [[0, 0.036], [0.075, 0.036], [0.085, 0.024], [0.165, 0.024], [0.185, 0.036], [0.205, 0.032], [0.212, 0], [0.205, -0.032],
+      [0.185, -0.036], [0.165, -0.024], [0.085, -0.024], [0.075, -0.036], [0, -0.036]].map(([x, y]) => new Vector3(x, y, 0));
+    const coin = MeshBuilder.CreateLathe('coinLathe', { shape: prof, tessellation: 14, closed: true }, scene);
     coin.rotation.x = Math.PI / 2;
     coin.bakeCurrentTransformIntoVertices();
     coin.name = 'goldCoins';
@@ -1992,6 +1995,13 @@ export class Adventure {
     $('set-voice').addEventListener('click', () => { if (this.voice.supported) this.setVoice(!this.prefs.voice); });
     $('set-subs').addEventListener('click', () => this.setSubtitles(!this.prefs.subs));
     $('set-sound').addEventListener('click', () => this.setSound(!this.prefs.sound));
+    $('set-gfx').addEventListener('click', () => {
+      this.prefs.gfx = this.prefs.gfx === 'performance' ? 'quality' : 'performance';
+      savePrefs(this.prefs);
+      this.onGraphics?.(this.prefs.gfx === 'performance');
+      this.refreshPrefsUi();
+      this.toast(this.prefs.gfx === 'performance' ? 'Performance graphics: smoother on slower phones' : 'Quality graphics: full detail');
+    });
     $('set-voicevol').addEventListener('input', (e) => {
       this.prefs.voiceVol = Number((e.target as HTMLInputElement).value) / 100;
       this.voice.volume = this.prefs.voiceVol;

@@ -42,7 +42,9 @@ npm run smoke      # headless browser smoke test against the preview server (scr
 npm run touchtest  # real multi-touch (CDP) checks of the fixed joystick, camera gestures and JUMP
 npm run advtest    # end-to-end adventure test: Killa, transformation, coins, puzzle, chamber, journal, saves
 npm run dtest      # Milestone D: spoken welcome, cinematic, CC/voice controls, fallbacks, arrow, saves, old saves
-npm run etest      # Milestone E: running, four puzzles, coins, voice clips, wildlife, inhabitants, saves (--only=run,puzzles,voice,life,saves)
+npm run etest      # Milestones E/F: running, four puzzles, coins, voice clips, wildlife, inhabitants, saves, niches, rendering (--only=run,puzzles,voice,life,saves,niches,f)
+node scripts/review-shots.mjs <label> [url]   # fixed-camera screenshots + draw/triangle metrics into review/<label>/ (git-ignored)
+node scripts/generate-masonry.mjs            # regenerate the original masonry textures
 npm run perfprobe  # WebGL draw calls per frame at fixed viewpoints (compare builds; not phone timings)
 ```
 
@@ -104,4 +106,4 @@ short greeting from her at the guardhouse instead of the full opening).
 
 ## Status
 
-Milestone E (the living world). See `docs/ROADMAP.md`.
+Milestone F (realism, performance and fixes). See `docs/ROADMAP.md`.

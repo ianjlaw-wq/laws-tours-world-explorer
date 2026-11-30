@@ -88,6 +88,18 @@ async function boot() {
 
   // Milestone C adventure: restores the local save (position, coins, puzzle, journal, era).
   const adventure = new Adventure({ scene, world, site, env, player, camera, input, audio, explorerRoot: explorer.root, isTouch: input.isTouch });
+  // Graphics mode (settings): 'performance' = resolution x1, no bunch-grass cards, shadows
+  // refreshed every 3rd frame. Touch devices refresh shadows every 2nd frame in 'quality' mode.
+  const applyGraphics = (perf: boolean) => {
+    downgraded = 0;
+    slowWindows = 0;
+    pixelRatio = perf ? Math.min(dpr, 1) : Math.min(dpr, isTouch ? 1.35 : 2);
+    engine.setHardwareScalingLevel(1 / pixelRatio);
+    site.grass.isVisible = !perf && quality !== 'low';
+    const sm = env.shadows?.getShadowMap();
+    if (sm) { sm.refreshRate = perf ? 3 : isTouch ? 2 : 1; env.sun.shadowEnabled = true; }
+  };
+
   const spawn = adventure.spawn();
   if (spawn) {
     player.pos.set(spawn.x, spawn.y, spawn.z);
@@ -172,6 +184,9 @@ async function boot() {
   let perfAccum = 0;
   let perfFrames = 0;
   let downgraded = 0;
+  let slowWindows = 0;
+  adventure.onGraphics = applyGraphics;
+  applyGraphics(adventure.prefs.gfx === 'performance');
   // Frame-time instrumentation (?fps): separates a steady low frame rate from intermittent spikes,
   // and JavaScript update time from render submission time. No allocations per frame.
   const FT_N = 240;
@@ -293,19 +308,25 @@ async function boot() {
       }
     }
 
-    // Adaptive quality: if frame rate stays low, reduce resolution, then shadows.
+    // Adaptive quality: only after SUSTAINED low frame rate (two slow 3 s windows in a row, so a
+    // loading hitch never triggers it), step down - cheapest visual loss first - and never back
+    // up automatically (no oscillation). The Graphics setting resets it.
     perfAccum += dt;
     perfFrames++;
     if (perfAccum >= 3) {
       const fps = perfFrames / perfAccum;
-      if (playing && fps < 38 && downgraded < 4) {
+      slowWindows = playing && fps < 38 ? slowWindows + 1 : 0;
+      if (slowWindows >= 2 && downgraded < 5) {
+        slowWindows = 0;
         downgraded++;
-        if (pixelRatio > 1) {
+        const sm = env.shadows?.getShadowMap();
+        if (sm && env.sun.shadowEnabled && sm.refreshRate < 3) {
+          sm.refreshRate = 3; // shadows update every 3rd frame (barely visible: static sun)
+        } else if (pixelRatio > 1) {
           pixelRatio = Math.max(1, pixelRatio - 0.25);
         } else if (site.grass.isVisible) {
           site.grass.isVisible = false; // bunch-grass cards are the biggest fill-rate cost
         } else if (env.shadows && env.sun.shadowEnabled) {
-          env.shadows.getShadowMap()!.renderList!.length = 0;
           env.sun.shadowEnabled = false;
         } else {
           pixelRatio = Math.max(0.75, pixelRatio - 0.25);

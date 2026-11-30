@@ -212,6 +212,8 @@ export class Quests {
     this.markerMats.forEach((m, i) => this.setMarkerLit(m, i < this.lit));
     this.sunDisc.setEnabled(solved(P3_ID) && !has('golden-sun'));
     this.updateShadow();
+    // sanitise niche placements from older / inconsistent saves: owned treasures, each at most once
+    s.niches = s.niches.map((id, i) => (id && PLACEABLE.includes(id) && has(id) && s.niches.indexOf(id) === i ? id : ''));
     this.showNiches();
     if (solved(P4_ID)) this.openLidInstant();
     this.condor.setEnabled(!has('golden-condor'));
@@ -668,21 +670,27 @@ export class Quests {
       (i) => NICHE_GLYPHS[i], (i, dir) => this.cycleNiche(i, dir));
   }
 
-  /** Put the next / previous treasure into niche i (taking it out of any other niche). */
+  /**
+   * Put the next / previous treasure into niche i. Only treasures that are not already standing
+   * in another niche are offered, so placing one never removes another (Milestone E defect: the
+   * old cycle passed through - and took - treasures placed elsewhere). Every change is saved.
+   */
   cycleNiche(i: number, dir: number) {
     const s = this.adv.save;
     if (s.puzzles.includes(P4_ID) || this.active !== 'niches') return;
-    const opts = ['', ...PLACEABLE];
+    const free = PLACEABLE.filter((id) => s.artefacts.includes(id) && (s.niches[i] === id || !s.niches.some((x, j) => j !== i && x === id)));
+    const opts = ['', ...free];
     let k = opts.indexOf(s.niches[i]);
+    if (k < 0) k = 0;
     k = (k + dir + opts.length) % opts.length;
-    const id = opts[k];
-    if (id) for (let j = 0; j < 3; j++) if (j !== i && s.niches[j] === id) s.niches[j] = '';
-    s.niches[i] = id;
+    s.niches[i] = opts[k];
     this.adv.d.audio.click();
     this.showNiches();
     this.renderNiches();
+    this.adv.persist();
     if (NICHE_SOLUTION.every((sol, j) => s.niches[j] === sol)) this.solveNiches();
-    else if (s.niches.every((x) => x)) $('pz-status').textContent = 'Nothing happens. Do the treasures match the signs?';
+    else if (s.niches.every((x) => x)) $('pz-status').textContent = 'Nothing happens. Do the treasures match the signs? Take one out to swap it.';
+    else if (opts.length === 1) $('pz-status').textContent = 'All your treasures are already in niches. Empty a niche first to move one.';
     else $('pz-status').textContent = '';
   }
 
@@ -1006,6 +1014,13 @@ export class Quests {
     return {
       active: this.active, windows: [...this.winState], hour: this.hour, season: this.season, lit: this.lit,
       tip: { x: this.shadowTip.x, z: this.shadowTip.z }, markers: this.markerPos.map((m) => ({ ...m })),
+      // which artefact models are really drawn in each niche (enabled, visible, and in the active render list)
+      nicheVisible: this.nicheModels.map((models) => PLACEABLE.filter((_, j) => {
+        const m = models[j];
+        const meshes = [m, ...m.getChildMeshes()].filter((x) => 'isVisible' in x) as unknown as Array<{ isVisible: boolean; isEnabled: (b?: boolean) => boolean; getTotalVertices?: () => number }>;
+        const active = this.scene.getActiveMeshes();
+        return m.isEnabled(true) && meshes.some((x) => x.isVisible && x.isEnabled(true) && (x.getTotalVertices?.() ?? 0) > 0 && active.indexOf(x as never) >= 0);
+      })),
       lidOpen: !this.lidBox, finale: this.finale, moon: this.moon.isEnabled(), sun: this.sunDisc.isEnabled(), condor: this.condor.isEnabled(),
     };
   }

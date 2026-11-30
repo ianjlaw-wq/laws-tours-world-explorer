@@ -295,10 +295,28 @@ export function buildTerrain(scene: Scene, grid: TerrainGrid): Mesh[] {
   const FN = 241;
   const fstep = (FAR * 2) / (FN - 1);
   const margin = fstep * 1.5;
-  const far = buildGridMesh('terrain-far', scene, FN, FN, -FAR, -FAR, fstep, (_i, _j, x, z) => {
-    const h = terrainHeight(x, z);
+  // Milestone F: the 35 m far grid under-samples the ridged noise, which produced spiky, faceted
+  // peaks. Heights are low-pass filtered (two [1 2 1] passes) before building the mesh: natural,
+  // rounded ridgelines with the same geography. The detail area keeps its exact heights.
+  const fh = new Float32Array(FN * FN);
+  for (let j = 0; j < FN; j++) for (let i = 0; i < FN; i++) fh[j * FN + i] = terrainHeight(-FAR + i * fstep, -FAR + j * fstep);
+  const tmpH = new Float32Array(FN * FN);
+  for (let pass = 0; pass < 2; pass++) {
+    for (let j = 0; j < FN; j++) for (let i = 0; i < FN; i++) {
+      const l = fh[j * FN + Math.max(0, i - 1)], r = fh[j * FN + Math.min(FN - 1, i + 1)];
+      tmpH[j * FN + i] = (l + 2 * fh[j * FN + i] + r) / 4;
+    }
+    for (let j = 0; j < FN; j++) for (let i = 0; i < FN; i++) {
+      const u = tmpH[Math.max(0, j - 1) * FN + i], d = tmpH[Math.min(FN - 1, j + 1) * FN + i];
+      fh[j * FN + i] = (u + 2 * tmpH[j * FN + i] + d) / 4;
+    }
+  }
+  const far = buildGridMesh('terrain-far', scene, FN, FN, -FAR, -FAR, fstep, (i, j, x, z) => {
     const insideDetail =
       x > DETAIL.x0 + margin && x < DETAIL.x1 - margin && z > DETAIL.z0 + margin && z < DETAIL.z1 - margin;
+    // near the detail area keep exact heights so the seam with the near mesh stays closed
+    const nearSeam = x > DETAIL.x0 - margin * 2 && x < DETAIL.x1 + margin * 2 && z > DETAIL.z0 - margin * 2 && z < DETAIL.z1 + margin * 2;
+    const h = nearSeam ? terrainHeight(x, z) : fh[j * FN + i];
     return insideDetail ? h - 60 : h - 1.5;
   }, 60);
   far.material = mat;

@@ -150,9 +150,9 @@ export class Herds {
     P('body', vcolour(fleeceBlob(scene, 'aBody', 7, 1, 0.1), [1, 1, 1], 0.35));
     P('neck', vcolour(bake(MeshBuilder.CreateCylinder('aNeck', { height: 1, diameterTop: 0.15, diameterBottom: 0.25, tessellation: 10 }, scene), 0, 0.5, 0), [1, 1, 1], 0.1));
     {
-      const skull = bake(MeshBuilder.CreateSphere('aSkull', { diameter: 0.2, segments: 10 }, scene), 0, 0.02, 0.05, 0.8, 0.85, 1.2);
-      const muzzle = bake(MeshBuilder.CreateSphere('aMuzzle', { diameter: 0.13, segments: 8 }, scene), 0, -0.02, 0.2, 0.8, 0.85, 1.1);
-      const eyes = [-1, 1].map((sx) => vcolour(bake(MeshBuilder.CreateSphere('aEye', { diameter: 0.035, segments: 6 }, scene), sx * 0.075, 0.05, 0.1), [0.15, 0.15, 0.15]));
+      const skull = bake(MeshBuilder.CreateSphere('aSkull', { diameter: 0.2, segments: 6 }, scene), 0, 0.02, 0.05, 0.8, 0.85, 1.2);
+      const muzzle = bake(MeshBuilder.CreateSphere('aMuzzle', { diameter: 0.13, segments: 5 }, scene), 0, -0.02, 0.2, 0.8, 0.85, 1.1);
+      const eyes = [-1, 1].map((sx) => vcolour(bake(MeshBuilder.CreateSphere('aEye', { diameter: 0.035, segments: 2 }, scene), sx * 0.075, 0.05, 0.1), [0.15, 0.15, 0.15]));
       vcolour(skull, [1, 1, 1]); vcolour(muzzle, [0.85, 0.85, 0.85]);
       P('head', Mesh.MergeMeshes([skull, muzzle, ...eyes], true)!);
     }
@@ -160,7 +160,7 @@ export class Herds {
     P('legU', vcolour(bake(MeshBuilder.CreateCylinder('aLegU', { height: 1, diameterTop: 0.16, diameterBottom: 0.1, tessellation: 8 }, scene), 0, -0.5, 0), [1, 1, 1], 0.2), n * 4);
     {
       const shin = vcolour(bake(MeshBuilder.CreateCylinder('aLegL', { height: 1, diameterTop: 0.075, diameterBottom: 0.06, tessellation: 7 }, scene), 0, -0.5, 0), [1, 1, 1]);
-      const hoof = vcolour(bake(MeshBuilder.CreateSphere('aHoof', { diameter: 0.09, segments: 5 }, scene), 0, -1, 0.025, 1, 0.5, 1.4), [0.45, 0.45, 0.45]);
+      const hoof = vcolour(bake(MeshBuilder.CreateSphere('aHoof', { diameter: 0.09, segments: 3 }, scene), 0, -1, 0.025, 1, 0.5, 1.4), [0.45, 0.45, 0.45]);
       P('legL', Mesh.MergeMeshes([shin, hoof], true)!, n * 4);
     }
     P('tail', vcolour(fleeceBlob(scene, 'aTail', 3, 0.22, 0.15), [1, 1, 1]));
@@ -369,152 +369,277 @@ export class Herds {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Andean condors
+// Andean condors (Milestone F: new model and flight)
 // ---------------------------------------------------------------------------------------------
+// Reference points (adult Vultur gryphus): ~3 m wingspan, broad "fingered" wings held flat or
+// slightly raised, glossy black plumage, silvery-white upper secondaries and coverts (visible from
+// above), white ruff at the base of a bare dark-red/grey neck and head, short rounded tail.
+// Condors soar in thermals (circling climbs), glide long distances between them and flap rarely.
 
 interface Bird {
-  cx: number; cz: number; r: number; alt: number; ang: number; dir: number; speed: number;
-  flap: number; flapTimer: number; drift: number; seed: number;
-  x: number; y: number; z: number; heading: number; bank: number;
-  /** close pass towards the explorer */
+  x: number; y: number; z: number; heading: number; bank: number; pitch: number;
+  /** thermal centre + radius, or a glide target */
+  mode: 'thermal' | 'glide'; cx: number; cz: number; r: number; dir: number; ang: number; climb: number;
+  tx: number; tz: number; speed: number; timer: number;
+  flap: number; flapPhase: number; flex: number; seed: number;
+  /** close pass towards the explorer (seconds left) */
   pass: number;
 }
 
-/** Wing: broad, with "fingered" primaries; vertex colours: black with a pale band of secondaries. */
-function wingMesh(scene: Scene): Mesh {
-  const P: number[] = [];
-  const C: number[] = [];
-  const I: number[] = [];
-  const quad = (a: number[], b: number[], c: number[], d: number[], col: RGB) => {
+const BLACK: RGB = [0.055, 0.055, 0.06];
+const GLOSS: RGB = [0.09, 0.09, 0.1];
+const SILVER: RGB = [0.78, 0.78, 0.76];
+const UNDER: RGB = [0.1, 0.1, 0.11];
+
+/** Build a one-sided surface from triangles with per-vertex colours (helper for the wings). */
+function surface(scene: Scene, name: string, tris: Array<[number[], number[], number[]]>, cols: RGB[], flip: boolean): Mesh {
+  const P: number[] = [], C: number[] = [], I: number[] = [];
+  tris.forEach((t, k) => {
     const base = P.length / 3;
-    for (const v of [a, b, c, d]) { P.push(v[0], v[1], v[2]); C.push(col[0], col[1], col[2], 1); }
-    I.push(base, base + 1, base + 2, base, base + 2, base + 3);
-  };
-  const black: RGB = [0.07, 0.07, 0.075];
-  const pale: RGB = [0.72, 0.72, 0.7];
-  // inner wing (x 0..1.05): leading half black, trailing half pale (white upper secondaries)
-  quad([0, 0, 0.22], [1.05, 0.03, 0.2], [1.05, 0.03, -0.05], [0, 0, -0.05], black);
-  quad([0, 0, -0.05], [1.05, 0.03, -0.05], [1.05, 0.03, -0.34], [0, 0, -0.38], pale);
-  // hand (x 1.05..1.35)
-  quad([1.05, 0.03, 0.2], [1.35, 0.06, 0.14], [1.35, 0.06, -0.3], [1.05, 0.03, -0.34], black);
-  // six spread primaries
-  for (let f = 0; f < 6; f++) {
-    const z0 = 0.12 - f * 0.08;
-    const spread = (f - 2.5) * 0.09;
-    const len = 0.32 + (f < 3 ? f * 0.03 : (5 - f) * 0.03);
-    const tipX = 1.35 + len, tipZ = z0 + spread * len - 0.02;
-    quad([1.35, 0.06, z0], [tipX, 0.09 + f * 0.01, tipZ], [tipX, 0.09 + f * 0.01, tipZ - 0.035], [1.35, 0.06, z0 - 0.06], black);
-  }
+    for (const v of t) { P.push(v[0], v[1], v[2]); const c = cols[k]; C.push(c[0], c[1], c[2], 1); }
+    if (flip) I.push(base, base + 2, base + 1); else I.push(base, base + 1, base + 2);
+  });
   const vd = new VertexData();
-  vd.positions = P;
-  vd.indices = I;
-  vd.colors = C;
-  const normals: number[] = [];
-  VertexData.ComputeNormals(P, I, normals);
-  vd.normals = normals;
-  const m = new Mesh('condorWing', scene);
+  vd.positions = P; vd.indices = I; vd.colors = C;
+  vd.uvs = new Array((P.length / 3) * 2).fill(0); // same attribute set as the other parts (merging)
+  const N: number[] = [];
+  VertexData.ComputeNormals(P, I, N);
+  vd.normals = N;
+  const m = new Mesh(name, scene);
   vd.applyToMesh(m);
   return m;
+}
+
+/**
+ * Wing halves for the RIGHT wing (+x), in the wing's local space (shoulder / wrist at the origin):
+ * inner wing (arm: secondaries, white band on top) and outer wing (hand: seven primaries spread as
+ * fingers that curl upward at the tips). Top and bottom are separate one-sided surfaces so the
+ * silvery band only shows from above.
+ */
+function wingParts(scene: Scene): { arm: Mesh; hand: Mesh } {
+  // ---- arm: x 0..1.05, leading edge z +0.2, trailing edge serrated around z -0.42
+  const armTop: Array<[number[], number[], number[]]> = [], armTopC: RGB[] = [];
+  const armBot: Array<[number[], number[], number[]]> = [], armBotC: RGB[] = [];
+  const segs = 7;
+  for (let i = 0; i < segs; i++) {
+    const x0 = (i / segs) * 1.05, x1 = ((i + 1) / segs) * 1.05;
+    const camber = (x: number) => 0.03 * Math.sin((x / 1.05) * Math.PI);
+    const le0 = [x0, camber(x0) + 0.03, 0.2], le1 = [x1, camber(x1) + 0.03, 0.19];
+    const mid0 = [x0, camber(x0) + 0.02, -0.06], mid1 = [x1, camber(x1) + 0.02, -0.06];
+    const tip = [(x0 + x1) / 2, camber((x0 + x1) / 2) - 0.01, -0.46]; // serrated secondaries
+    const te0 = [x0, camber(x0), -0.38], te1 = [x1, camber(x1), -0.38];
+    // coverts (black leading half), secondaries (silver on top, dark below)
+    armTop.push([le0, le1, mid1], [le0, mid1, mid0], [mid0, mid1, te1], [mid0, te1, te0], [te0, te1, tip]);
+    armTopC.push(GLOSS, GLOSS, SILVER, SILVER, [0.62, 0.62, 0.6]);
+    armBot.push([le0, le1, mid1], [le0, mid1, mid0], [mid0, mid1, te1], [mid0, te1, te0], [te0, te1, tip]);
+    armBotC.push(UNDER, UNDER, UNDER, UNDER, UNDER);
+  }
+  // ---- hand: x 0..0.95 from the wrist; broad base then 7 separated primaries curling up
+  const handTop: Array<[number[], number[], number[]]> = [], handTopC: RGB[] = [];
+  const base = [[0, 0.03, 0.19], [0.32, 0.05, 0.12], [0.32, 0.05, -0.32], [0, 0.03, -0.38]];
+  handTop.push([base[0], base[1], base[2]], [base[0], base[2], base[3]]);
+  handTopC.push(BLACK, BLACK);
+  for (let f = 0; f < 7; f++) {
+    const z0 = 0.1 - f * 0.065;
+    const spread = (f - 3) * 0.1;
+    const len = 0.5 + Math.sin((f / 6) * Math.PI) * 0.18;
+    const w = 0.045;
+    const midX = 0.32 + len * 0.55, tipX = 0.32 + len;
+    const mz = z0 + spread * len * 0.5, tz = z0 + spread * len;
+    const curl = 0.06 + 0.05 * Math.sin((f / 6) * Math.PI); // primaries bend up under load
+    const a = [0.32, 0.05, z0 + w], b2 = [0.32, 0.05, z0 - w];
+    const c = [midX, 0.07 + curl * 0.35, mz + w * 0.9], d = [midX, 0.07 + curl * 0.35, mz - w * 0.9];
+    const t = [tipX, 0.07 + curl, tz];
+    handTop.push([a, c, d], [a, d, b2], [c, t, d]);
+    handTopC.push(BLACK, BLACK, BLACK);
+  }
+  const armM = Mesh.MergeMeshes([surface(scene, 'cArmTop', armTop, armTopC, false), surface(scene, 'cArmBot', armBot, armBotC, true)], true)!;
+  const handM = Mesh.MergeMeshes([surface(scene, 'cHandTop', handTop, handTopC, false), surface(scene, 'cHandBot', handTop, handTop.map(() => UNDER), true)], true)!;
+  return { arm: armM, hand: handM };
+}
+
+/** Mirror a mesh across x (and fix the winding): used for the left wing. */
+function mirrorX(m: Mesh, name: string): Mesh {
+  const c = m.clone(name)!;
+  c.makeGeometryUnique();
+  const p = c.getVerticesData('position')!.slice();
+  const nrm = c.getVerticesData('normal')!.slice();
+  for (let i = 0; i < p.length; i += 3) { p[i] = -p[i]; nrm[i] = -nrm[i]; }
+  const idx = c.getIndices()!.slice();
+  for (let i = 0; i < idx.length; i += 3) { const t = idx[i + 1]; idx[i + 1] = idx[i + 2]; idx[i + 2] = t; }
+  c.setVerticesData('position', p);
+  c.setVerticesData('normal', nrm);
+  c.setIndices(idx);
+  return c;
+}
+
+function condorBody(scene: Scene): Mesh {
+  // tapered body (lathe along z): chest -> tail base
+  const prof = [[0, -0.46], [0.07, -0.4], [0.13, -0.22], [0.15, 0.0], [0.13, 0.2], [0.09, 0.34], [0.05, 0.4]].map(([r, z]) => new Vector3(r, z, 0));
+  const body = bake(MeshBuilder.CreateLathe('cBody', { shape: prof, tessellation: 9 }, scene), 0, 0, 0, 1, 1, 0.85, Math.PI / 2);
+  vcolour(body, BLACK);
+  // white ruff: lumpy ring at the base of the neck
+  const ruff = bake(fleeceBlob(scene, 'cRuff', 11, 0.24, 0.25), 0, 0.03, 0.4, 1.05, 0.8, 0.55);
+  vcolour(ruff, [0.93, 0.93, 0.9]);
+  // bare neck and head (dark reddish grey), hooked pale beak
+  const neck = bake(MeshBuilder.CreateCylinder('cNeck', { height: 0.16, diameterTop: 0.06, diameterBottom: 0.08, tessellation: 6 }, scene), 0, 0.04, 0.5, 1, 1, 1, Math.PI / 2 - 0.25);
+  vcolour(neck, [0.36, 0.22, 0.2]);
+  const head = bake(MeshBuilder.CreateSphere('cHead', { diameter: 0.1, segments: 4 }, scene), 0, 0.075, 0.6, 0.85, 0.85, 1.25);
+  vcolour(head, [0.33, 0.21, 0.19]);
+  const beak = bake(MeshBuilder.CreateCylinder('cBeak', { height: 0.08, diameterTop: 0.0, diameterBottom: 0.04, tessellation: 5 }, scene), 0, 0.06, 0.68, 1, 1, 1, Math.PI / 2 + 0.35);
+  vcolour(beak, [0.78, 0.74, 0.62]);
+  // short, rounded tail fan
+  const tailTris: Array<[number[], number[], number[]]> = [];
+  const tailC: RGB[] = [];
+  for (let i = 0; i < 6; i++) {
+    const a0 = -0.55 + (i / 6) * 1.1, a1 = -0.55 + ((i + 1) / 6) * 1.1;
+    tailTris.push([[0, 0, -0.34], [Math.sin(a0) * 0.3, 0, -0.34 - Math.cos(a0) * 0.3], [Math.sin(a1) * 0.3, 0, -0.34 - Math.cos(a1) * 0.3]]);
+    tailC.push(BLACK);
+  }
+  const tail = Mesh.MergeMeshes([surface(scene, 'cTailT', tailTris, tailC, false), surface(scene, 'cTailB', tailTris, tailC, true)], true)!;
+  // feet tucked under the tail (pale grey)
+  const feet = vcolour(bake(MeshBuilder.CreateBox('cFeet', { width: 0.12, height: 0.03, depth: 0.12 }, scene), 0, -0.08, -0.3), [0.45, 0.43, 0.4]);
+  return Mesh.MergeMeshes([body, ruff, neck, head, beak, tail, feet], true)!;
 }
 
 export class Condors {
   private birds: Bird[] = [];
   private body: PartBatch;
-  private wing: PartBatch;
-  private M = [Matrix.Identity(), Matrix.Identity(), Matrix.Identity()];
-  private passTimer = 25;
+  private arm: PartBatch;
+  private hand: PartBatch;
+  private armL: PartBatch;
+  private handL: PartBatch;
+  private M = [Matrix.Identity(), Matrix.Identity(), Matrix.Identity(), Matrix.Identity()];
+  private passTimer = 20;
   private focus: Vector3 | null = null;
   private focusT = 0;
+  private rnd = rand(2024);
   get count() { return this.birds.length; }
 
   constructor(scene: Scene, n = 5) {
     const r = rand(1234);
     for (let i = 0; i < n; i++) {
+      const cx = -60 + r() * 160, cz = -140 + r() * 220;
       this.birds.push({
-        cx: -40 + r() * 120, cz: -120 + r() * 200, r: 45 + r() * 70, alt: 45 + r() * 55, ang: r() * 6.28,
-        dir: r() < 0.5 ? -1 : 1, speed: 11 + r() * 4, flap: 0, flapTimer: 8 + r() * 25, drift: r() * 100, seed: r() * 100,
-        x: 0, y: 0, z: 0, heading: 0, bank: 0, pass: 0,
+        x: cx, y: 70 + r() * 50, z: cz, heading: r() * 6.28, bank: 0, pitch: 0,
+        mode: 'thermal', cx, cz, r: 35 + r() * 30, dir: r() < 0.5 ? -1 : 1, ang: r() * 6.28, climb: 0.6 + r() * 0.6,
+        tx: 0, tz: 0, speed: 12 + r() * 3, timer: 20 + r() * 40, flap: 0, flapPhase: 0, flex: 0, seed: r() * 100, pass: 0,
       });
     }
-    const mat = rigMaterial(scene, 'condorMat', 0.05);
-    mat.backFaceCulling = false;
-    mat.twoSidedLighting = true;
-    const torso = vcolour(bake(MeshBuilder.CreateSphere('cTorso', { diameter: 0.32, segments: 8 }, scene), 0, 0, 0, 1, 0.8, 3.2), [0.08, 0.08, 0.085]);
-    const ruff = vcolour(bake(MeshBuilder.CreateTorus('cRuffW', { diameter: 0.18, thickness: 0.08, tessellation: 12 }, scene), 0, 0.02, 0.42, 1, 1, 1, Math.PI / 2), [0.92, 0.92, 0.9]);
-    const head = vcolour(bake(MeshBuilder.CreateSphere('cHeadW', { diameter: 0.12, segments: 6 }, scene), 0, 0.03, 0.56, 0.9, 0.9, 1.3), [0.45, 0.3, 0.28]);
-    const beak = vcolour(bake(MeshBuilder.CreateCylinder('cBeakW', { height: 0.1, diameterTop: 0, diameterBottom: 0.05, tessellation: 5 }, scene), 0, 0.01, 0.65, 1, 1, 1, Math.PI / 2), [0.75, 0.7, 0.6]);
-    const tail = vcolour(bake(MeshBuilder.CreateBox('cTailW', { width: 0.36, height: 0.02, depth: 0.4 }, scene), 0, 0, -0.62), [0.07, 0.07, 0.075]);
-    this.body = new PartBatch(Mesh.MergeMeshes([torso, ruff, head, beak, tail], true)!, n, mat);
-    this.wing = new PartBatch(wingMesh(scene), n * 2, mat);
+    const mat = rigMaterial(scene, 'condorMat', 0.12);
+    mat.specularPower = 24; // glossy black plumage
+    const parts = wingParts(scene);
+    this.body = new PartBatch(condorBody(scene), n, mat);
+    this.armL = new PartBatch(mirrorX(parts.arm, 'cArmL'), n, mat);
+    this.handL = new PartBatch(mirrorX(parts.hand, 'cHandL'), n, mat);
+    this.arm = new PartBatch(parts.arm, n, mat);
+    this.hand = new PartBatch(parts.hand, n, mat);
   }
 
-  /** Bring the birds circling low over a point for a while (finale fly-by). */
+  /** Bring the birds circling low over a point for a while (finale fly-by, review shots). */
   gather(x: number, y: number, z: number, seconds: number) {
     this.focus = new Vector3(x, y, z);
     this.focusT = seconds;
+    this.birds.forEach((b, i) => {
+      b.mode = 'thermal'; b.cx = x + Math.sin(i * 2.1) * 12; b.cz = z + Math.cos(i * 1.7) * 12; b.r = 22 + i * 7; b.timer = seconds;
+      if (Math.hypot(b.x - b.cx, b.z - b.cz) > 120) { b.x = b.cx + b.r; b.z = b.cz; b.y = y + 16 + i * 5; }
+    });
   }
 
   update(dt: number, time: number, px: number, py: number, pz: number) {
     const M = this.M;
+    const r = this.rnd;
     this.passTimer -= dt;
     if (this.focusT > 0) this.focusT -= dt; else this.focus = null;
-    // every minute or two, one condor makes a closer pass over the explorer
-    if (this.passTimer <= 0) {
-      this.passTimer = 55 + Math.random() * 50;
-      const b = this.birds[Math.floor(Math.random() * this.birds.length)];
-      b.pass = 22;
+    // every minute or so one condor glides past the city low enough to admire
+    if (this.passTimer <= 0 && !this.focus) {
+      this.passTimer = 45 + r() * 45;
+      const b = this.birds[Math.floor(r() * this.birds.length)];
+      b.mode = 'glide'; b.pass = 30;
+      const side = r() * Math.PI * 2;
+      b.tx = px + Math.sin(side) * 18; b.tz = pz + Math.cos(side) * 18; b.timer = 30;
     }
     for (let i = 0; i < this.birds.length; i++) {
       const b = this.birds[i];
-      // slowly wandering circle centre and radius: no two loops are the same
-      const t = time * 0.02 + b.drift;
-      let cx = b.cx + Math.sin(t * 1.3) * 40 + Math.sin(t * 0.37) * 25;
-      let cz = b.cz + Math.cos(t * 0.9) * 40;
-      let r = b.r * (0.8 + 0.25 * Math.sin(t * 2.1 + b.seed));
-      let alt = b.alt + Math.sin(t * 1.7 + b.seed) * 18;
-      if (b.pass > 0) {
-        b.pass -= dt;
-        const k = Math.sin(Math.min(1, (22 - b.pass) / 22) * Math.PI);
-        cx += (px - cx) * k; cz += (pz - cz) * k;
-        r += (32 - r) * k;
-        alt += (py + 22 - alt) * k;
-      }
+      b.timer -= dt;
+      let wantH = b.heading, wantY = b.y, speed = b.speed;
       if (this.focus) {
-        cx = this.focus.x + Math.sin(i * 1.7) * 15; cz = this.focus.z + Math.cos(i * 1.3) * 15;
-        r = 30 + i * 9; alt = this.focus.y + 18 + i * 6;
+        const f = this.focus;
+        wantY = f.y + 16 + i * 5;
       }
-      b.ang += (b.dir * b.speed * dt) / Math.max(20, r);
-      const nx = cx + Math.cos(b.ang) * r;
-      const nz = cz + Math.sin(b.ang) * r;
-      const ny = damp(b.y || alt, alt, 0.3, dt);
-      const vx = nx - b.x, vz = nz - b.z;
-      if (b.x !== 0 || b.z !== 0) {
-        const h = Math.atan2(vx, vz);
-        const turn = wrapA(h - b.heading);
-        b.heading += turn * Math.min(1, dt * 2);
-        // bank into the turn (gliding birds lean towards the centre of the circle)
-        b.bank = damp(b.bank, Math.max(-0.5, Math.min(0.5, -b.dir * (b.speed * b.speed) / (Math.max(20, r) * 9.8))), 1.5, dt);
+      if (b.mode === 'thermal') {
+        // circle the thermal, rising slowly; the circle drifts with the wind
+        b.ang += (b.dir * speed * dt) / b.r;
+        b.cx += dt * 0.6; b.cz += dt * 0.25;
+        const ex = b.cx + Math.cos(b.ang) * b.r, ez = b.cz + Math.sin(b.ang) * b.r;
+        wantH = Math.atan2(ex - b.x, ez - b.z);
+        if (!this.focus) wantY = b.y + b.climb * dt * 2;
+        if (!this.focus && (b.timer <= 0 || b.y > 150)) {
+          // leave the thermal: long glide towards another part of the valley (or the explorer)
+          b.mode = 'glide';
+          const a = r() * Math.PI * 2, d = 60 + r() * 90;
+          b.tx = Math.max(-140, Math.min(200, px + Math.sin(a) * d)); b.tz = Math.max(-260, Math.min(160, pz + Math.cos(a) * d));
+          b.timer = 40;
+          b.flap = 1.6 + r() * 1.4; // a few deep wingbeats to set off
+        }
+      } else {
+        wantH = Math.atan2(b.tx - b.x, b.tz - b.z);
+        const dist = Math.hypot(b.tx - b.x, b.tz - b.z);
+        const low = b.pass > 0 ? py + 14 : 45;
+        wantY = Math.max(low, b.y - dt * 1.6); // gliding loses height
+        speed = b.speed * 1.25;
+        if (b.pass > 0) b.pass -= dt;
+        if (dist < 8 || b.timer <= 0) {
+          b.mode = 'thermal'; b.cx = b.x + Math.cos(b.heading) * 30; b.cz = b.z - Math.sin(b.heading) * 30;
+          b.r = 30 + r() * 35; b.dir = r() < 0.5 ? -1 : 1; b.ang = Math.atan2(b.z - b.cz, b.x - b.cx); b.timer = 30 + r() * 50; b.climb = 0.5 + r() * 0.7;
+          if (b.y < 55) b.flap = 2 + r() * 2;
+        }
       }
-      b.x = nx; b.y = ny; b.z = nz;
-      // mostly gliding; occasional slow flaps
-      b.flapTimer -= dt;
-      if (b.flapTimer <= 0) { b.flap = 2.5 + Math.random() * 2; b.flapTimer = 15 + Math.random() * 30; }
-      let wingA = 0.1 + Math.sin(time * 0.8 + b.seed) * 0.03; // slight dihedral
-      if (b.flap > 0) { b.flap -= dt; wingA += Math.sin(b.flap * 5.5) * 0.45; }
-      const [root, , tmp] = M;
-      rootMatrix(root, b.x, b.y, b.z, b.heading, 1.15, -0.05, b.bank);
+      // turn smoothly; bank into the turn in proportion to the turn rate
+      const turn = wrapA(wantH - b.heading);
+      const rate = Math.max(-0.5, Math.min(0.5, turn * 1.2));
+      b.heading += rate * dt;
+      b.bank = damp(b.bank, Math.max(-0.6, Math.min(0.6, -rate * speed * 0.09)), 1.2, dt);
+      const vy = Math.max(-2.5, Math.min(2.5, (wantY - b.y) * 0.5));
+      b.y += vy * dt;
+      b.pitch = damp(b.pitch, -vy * 0.05, 1.5, dt);
+      b.x += Math.sin(b.heading) * speed * dt;
+      b.z += Math.cos(b.heading) * speed * dt;
+      // rare wingbeats (deep, slow), otherwise gliding with small flex and gust wobble
+      if (b.flap <= 0 && r() < dt / 40) b.flap = 1.2 + r() * 1.5;
+      let up = 0.12 + Math.sin(time * 0.7 + b.seed) * 0.03; // slight dihedral
+      let wrist = 0.08 + Math.sin(time * 1.3 + b.seed * 2) * 0.04;
+      if (b.flap > 0) {
+        b.flap -= dt;
+        b.flapPhase += dt * 4.4;
+        const s = Math.sin(b.flapPhase);
+        up += s * 0.55;
+        wrist += -s * 0.25 + 0.1; // the hand lags and folds slightly on the upstroke
+      } else b.flapPhase = 0;
+      const roll = b.bank + Math.sin(time * 0.9 + b.seed) * 0.04;
+      const [root, sh, wr, tmp] = M;
+      rootMatrix(root, b.x, b.y, b.z, b.heading, 1.0, b.pitch, roll);
       this.body.write(i, root);
-      joint(tmp, root, 0.12, 0.03, 0.05, 0, 0, wingA);
-      this.wing.write(i * 2, tmp);
-      joint(tmp, root, -0.12, 0.03, 0.05, 0, 0, -wingA, -1, 1, 1);
-      this.wing.write(i * 2 + 1, tmp);
+      // right wing (+x) and the mirrored left wing (-x): raising = positive roll on the right
+      joint(sh, root, 0.1, 0.04, 0.04, 0, 0, up);
+      this.arm.write(i, sh);
+      joint(wr, sh, 1.05, 0.03, 0, 0, -0.08, wrist);
+      this.hand.write(i, wr);
+      joint(sh, root, -0.1, 0.04, 0.04, 0, 0, -up);
+      this.armL.write(i, sh);
+      joint(wr, sh, -1.05, 0.03, 0, 0, 0.08, -wrist);
+      this.handL.write(i, wr);
+      void tmp;
     }
     this.body.flush();
-    this.wing.flush();
+    this.arm.flush();
+    this.hand.flush();
+    this.armL.flush();
+    this.handL.flush();
   }
 
   /** test hook */
   debug() {
-    return this.birds.map((b) => ({ x: b.x, y: b.y, z: b.z, bank: b.bank }));
+    return this.birds.map((b) => ({ x: b.x, y: b.y, z: b.z, bank: b.bank, mode: b.mode, flapping: b.flap > 0 }));
   }
 }

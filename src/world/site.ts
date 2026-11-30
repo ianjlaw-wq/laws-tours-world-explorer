@@ -84,7 +84,7 @@ export class Builder {
   block(key: MatKey, x: number, z: number, w: number, d: number, y0: number, y1: number, rot = 0, collide = true, tile = 0,
     slant?: { zMinTop?: number; zMaxTop?: number; xMinTop?: number; xMaxTop?: number }) {
     const h = y1 - y0;
-    if (!tile) tile = key === 'fine' ? 2.4 : key === 'grass' ? 6 : 1.9;
+    if (!tile) tile = key === 'grass' ? 6 : key === 'stone' || key === 'fine' ? 3 : 1.9; // masonry textures cover 3 m
     const fu = (a: number, b: number) => new Vector4(0, 0, a / tile, b / tile);
     const m = MeshBuilder.CreateBox('b' + this.n++, {
       width: w, height: h, depth: d, wrap: true,
@@ -213,7 +213,7 @@ export class Builder {
     [px, pz] = L(doorX, hd - t / 2);
     if (h > 2.3) this.block(key, px, pz, door + 0.2, t, floor + 2.15, top, rot, false);
     // gable end walls on the short sides
-    const gh = d * 0.42;
+    const gh = d * 0.48; // steep Inca gables (matched to the thatch pitch)
     if (opts.gable || opts.roof) {
       [px, pz] = L(-hw + t / 2, 0);
       this.prism(key, px, pz, d, gh, t, top, rot + Math.PI / 2);
@@ -223,7 +223,7 @@ export class Builder {
     if (!opts.roof) this.ruinHouses.push({ x, z, w, d, rot, top, gable: !!opts.gable });
     if (opts.roof) {
       // thatch overhangs the walls
-      this.prism('thatch', x, z, d + 1.3, gh + 0.55, w + 0.9, top - 0.5, rot + Math.PI / 2);
+      this.add('thatch', thatchRoof(this.scene, x, z, d + 1.4, (d + 1.4) * 0.55, w + 1.1, top - 0.78, rot + Math.PI / 2, false, this.n++));
     }
   }
 
@@ -239,7 +239,7 @@ export class Builder {
     for (let i = 1; i <= n; i++) {
       const len = (n - i + 1) * run; // each step reaches all the way to the top edge
       const mid = len / 2;
-      this.block(key, x - fx * mid, z - fz * mid, width, len, y0 - 0.4, y0 + rise * i, rot, true, 1.1);
+      this.block(key, x - fx * mid, z - fz * mid, width, len, y0 - 0.4, y0 + rise * i, rot, true, 3);
     }
   }
 
@@ -331,8 +331,8 @@ export function buildSite(scene: Scene, world: CollisionWorld, grid: TerrainGrid
   const wood = new StandardMaterial('woodMat', scene);
   wood.diffuseColor = new Color3(0.4, 0.28, 0.16);
   const mats: Record<MatKey, StandardMaterial> = {
-    stone: stoneMaterial(scene, 'stoneMat', 'wall_rough', new Color3(0.9, 0.9, 0.88)),
-    fine: stoneMaterial(scene, 'fineStoneMat', 'wall_fine', new Color3(1.08, 1.06, 1.02)),
+    stone: stoneMaterial(scene, 'stoneMat', 'masonry_rough', new Color3(0.98, 0.97, 0.95)),
+    fine: stoneMaterial(scene, 'fineStoneMat', 'masonry_fine', new Color3(1.1, 1.08, 1.04)),
     grass: groundMaterial(scene, 'lawnMat', false),
     thatch: thatchMaterial(scene),
     rock: boulderMaterial(scene),
@@ -777,11 +777,13 @@ function buildTrailPaving(scene: Scene, grid: TerrainGrid) {
 /** Cloud-forest tree: tapered trunk with branches and an alpha-card crown with soft radial normals. */
 function makeTreeMeshes(scene: Scene, cardCount: number, suffix: string): { trunk: Mesh; crown: Mesh } {
   const parts: Mesh[] = [];
-  const trunk0 = MeshBuilder.CreateCylinder('t0', { height: 5.2, diameterTop: 0.2, diameterBottom: 0.5, tessellation: 7 }, scene);
+  // Milestone F: no caps (hidden in the ground / crown); distant trees get a bare 5-sided trunk
+  const far = cardCount < 8;
+  const trunk0 = MeshBuilder.CreateCylinder('t0', { height: 5.2, diameterTop: 0.2, diameterBottom: 0.5, tessellation: far ? 5 : 6, cap: Mesh.NO_CAP }, scene);
   trunk0.position.y = 2.6;
   parts.push(trunk0);
-  for (let i = 0; i < 4; i++) {
-    const br = MeshBuilder.CreateCylinder('br' + i, { height: 2.2, diameterTop: 0.06, diameterBottom: 0.16, tessellation: 5 }, scene);
+  for (let i = 0; i < (far ? 0 : 4); i++) {
+    const br = MeshBuilder.CreateCylinder('br' + i, { height: 2.2, diameterTop: 0.06, diameterBottom: 0.16, tessellation: 4, cap: Mesh.NO_CAP }, scene);
     const a = i * 1.7;
     br.position.set(Math.cos(a) * 0.55, 3.6 + i * 0.35, Math.sin(a) * 0.55);
     br.rotation.set(Math.sin(a) * 0.9, 0, -Math.cos(a) * 0.9);
@@ -881,7 +883,7 @@ function buildEraLayers(scene: Scene, b: Builder, world: CollisionWorld): EraLay
     const d = thinX ? t.d : t.d * 0.86;
     const m = MeshBuilder.CreateBox('c', {
       width: w, height: COURSE_H, depth: d, wrap: true,
-      faceUV: [new Vector4(0, 0, w / 1.9, COURSE_H / 1.9), new Vector4(0, 0, w / 1.9, COURSE_H / 1.9), new Vector4(0, 0, d / 1.9, COURSE_H / 1.9), new Vector4(0, 0, d / 1.9, COURSE_H / 1.9), new Vector4(0, 0, w / 1.9, d / 1.9), new Vector4(0, 0, w / 1.9, d / 1.9)],
+      faceUV: [new Vector4(0, 0, w / 3, COURSE_H / 3), new Vector4(0, 0, w / 3, COURSE_H / 3), new Vector4(0, 0, d / 3, COURSE_H / 3), new Vector4(0, 0, d / 3, COURSE_H / 3), new Vector4(0, 0, w / 3, d / 3), new Vector4(0, 0, w / 3, d / 3)],
     }, scene);
     m.position.set(t.x, t.top + COURSE_H / 2 - 0.03, t.z);
     m.rotation.y = t.rot;
@@ -890,7 +892,7 @@ function buildEraLayers(scene: Scene, b: Builder, world: CollisionWorld): EraLay
   const courses = course.length ? Mesh.MergeMeshes(course, true, true)! : new Mesh('eraCourses', scene);
   courses.name = 'eraCourses';
   // freshly dressed stone is paler than the weathered ruins
-  const courseMat = stoneMaterial(scene, 'courseMat', 'wall_rough', new Color3(1.08, 1.05, 1.0));
+  const courseMat = stoneMaterial(scene, 'courseMat', 'masonry_rough', new Color3(1.12, 1.09, 1.04));
   courses.material = courseMat;
   courses.receiveShadows = true;
   courses.isPickable = false;
@@ -904,7 +906,7 @@ function buildEraLayers(scene: Scene, b: Builder, world: CollisionWorld): EraLay
   const chimneys: Vector3[] = [];
   b.ruinHouses.forEach((h, i) => {
     const base = h.top - 0.5 + (h.gable ? 0 : COURSE_H);
-    parts.push(b.prism('thatch', h.x, h.z, h.d + 1.3, h.d * 0.42 + 0.55, h.w + 0.9, base, h.rot + Math.PI / 2));
+    parts.push(thatchRoof(scene, h.x, h.z, h.d + 1.4, (h.d + 1.4) * 0.55, h.w + 1.1, base - 0.28, h.rot + Math.PI / 2, !h.gable, 1000 + i));
     if (i % 3 === 0) chimneys.push(new Vector3(h.x, base + h.d * 0.42 + 0.7, h.z));
   });
   b.collect = true;
@@ -1134,14 +1136,106 @@ function buildClouds(scene: Scene): Mesh[] {
     clouds.push(p);
   };
   // drifting cloud banks in the gorge, below and around the city
-  for (let i = 0; i < 30; i++) {
-    const s = 70 + r() * 130;
-    const a = r() * Math.PI * 2;
-    const d = 150 + r() * 420;
-    add(Math.cos(a) * d, -170 + r() * 150, 20 + Math.sin(a) * d, s * 1.8, s * 0.55);
+  // (Milestone F: 14 larger banks instead of 30 - each is a separate transparent draw)
+  for (let i = 0; i < 14; i++) {
+    const s = 110 + r() * 150;
+    const a = (i / 14) * Math.PI * 2 + r() * 0.4;
+    const d = 170 + r() * 380;
+    add(Math.cos(a) * d, -175 + r() * 130, 20 + Math.sin(a) * d, s * 2.0, s * 0.5);
   }
   // wisps clinging to Huayna Picchu and Machu Picchu Mountain
   for (let i = 0; i < 6; i++) add(-15 + (r() - 0.5) * 110, 40 + r() * 90, 215 + (r() - 0.5) * 80, 60 + r() * 50, 18 + r() * 14);
   for (let i = 0; i < 5; i++) add(-40 + (r() - 0.5) * 160, 120 + r() * 120, -330 + (r() - 0.5) * 120, 70 + r() * 60, 20 + r() * 16);
   return clouds;
+}
+
+/**
+ * Milestone F: thatched roof shell (replaces the solid prism). A height field over the footprint
+ * gives a steep pitch with a softly rounded ridge, hips where the house has no stone gables, a
+ * ragged eave line and gentle lumpiness; the shell has real thickness (visible edge all round)
+ * and vertex colours from golden new straw to grey weathered straw, darker underneath.
+ * `span` across the slopes (local x), `length` along the ridge (local z).
+ */
+function thatchRoof(scene: Scene, x: number, z: number, span: number, height: number, length: number, baseY: number, rot: number, hip: boolean, seed: number): Mesh {
+  const r = rng(seed);
+  const hs = span / 2, hl = length / 2;
+  const nx = 12, nz = Math.max(6, Math.round(length / 0.45));
+  const T = 0.32; // straw thickness
+  const tone = 0.78 + r() * 0.3; // weathering
+  const grey = r() * 0.35;
+  const H = (px: number, pz: number) => {
+    const ax = Math.sqrt(px * px + 0.09); // rounded ridge
+    let h = height * (1 - (ax - 0.3) / hs);
+    if (hip) h = Math.min(h, height * (1 - (Math.sqrt(Math.max(0, Math.abs(pz) - (hl - hs)) ** 2 + 0.09) - 0.3) / hs));
+    return Math.min(height, h);
+  };
+  const pos: number[] = [], col: number[] = [], uv: number[] = [], idx: number[] = [];
+  const top: number[][] = [];
+  const bump = (i: number, j: number) => Math.sin(i * 1.7 + seed) * Math.cos(j * 1.3 + seed * 0.7) * 0.035 + (r() - 0.5) * 0.03;
+  // top surface
+  for (let j = 0; j <= nz; j++) {
+    top.push([]);
+    for (let i = 0; i <= nx; i++) {
+      const px = -hs + (span * i) / nx, pz = -hl + (length * j) / nz;
+      const edge = i === 0 || i === nx || (hip && (j === 0 || j === nz));
+      let y = H(px, pz) + bump(i, j);
+      if (edge) y -= 0.04 + r() * 0.12; // ragged, slightly drooping eaves
+      const k = pos.length / 3;
+      pos.push(px, y, pz);
+      const c = tone * (0.92 + r() * 0.12);
+      const g = grey * (1 - Math.min(1, (y + 0.2) / height)); // eaves greyer (weathered)
+      col.push(c * (1 - g * 0.5), c * (0.93 - g * 0.4), c * (0.78 - g * 0.2), 1);
+      uv.push(pz / 1.6, (hs - Math.abs(px)) * 1.25 / 1.6);
+      top[j].push(k);
+    }
+  }
+  const quad = (a: number, b2: number, c: number, d: number) => idx.push(a, b2, c, a, c, d);
+  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) quad(top[j][i], top[j + 1][i], top[j + 1][i + 1], top[j][i + 1]);
+  // underside: the top surface lowered by T (dark), reversed winding
+  const under: number[][] = top.map((row) => row.map((k) => {
+    const n = pos.length / 3;
+    pos.push(pos[k * 3], pos[k * 3 + 1] - T, pos[k * 3 + 2]);
+    col.push(col[k * 4] * 0.42, col[k * 4 + 1] * 0.4, col[k * 4 + 2] * 0.36, 1);
+    uv.push(uv[k * 2], uv[k * 2 + 1]);
+    return n;
+  }));
+  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) quad(under[j][i], under[j][i + 1], under[j + 1][i + 1], under[j + 1][i]);
+  // edge band all round (visible straw thickness)
+  const ring: Array<[number, number]> = [];
+  for (let i = 0; i <= nx; i++) ring.push([0, i]);
+  for (let j = 1; j <= nz; j++) ring.push([j, nx]);
+  for (let i = nx - 1; i >= 0; i--) ring.push([nz, i]);
+  for (let j = nz - 1; j >= 1; j--) ring.push([j, 0]);
+  ring.push([0, 0]);
+  for (let e = 0; e < ring.length - 1; e++) {
+    const [j0, i0] = ring[e], [j1, i1] = ring[e + 1];
+    quad(top[j0][i0], under[j0][i0], under[j1][i1], top[j1][i1]);
+  }
+  const vd = new VertexData();
+  vd.positions = pos;
+  vd.indices = orientShell(pos, idx);
+  vd.colors = col;
+  vd.uvs = uv;
+  const normals: number[] = [];
+  VertexData.ComputeNormals(pos, vd.indices, normals);
+  vd.normals = normals;
+  const m = new Mesh('roof' + seed, scene);
+  vd.applyToMesh(m);
+  m.rotation.y = rot;
+  m.position.set(x, baseY, z);
+  m.bakeCurrentTransformIntoVertices();
+  return m;
+}
+
+/** Keep the authored winding but make sure the top surface faces up (flip all if needed). */
+function orientShell(p: number[], idx: number[]): number[] {
+  // first triangle belongs to the top surface: its normal must point up
+  const v = (k: number) => [p[k * 3], p[k * 3 + 1], p[k * 3 + 2]];
+  const [a, b, c] = [v(idx[0]), v(idx[1]), v(idx[2])];
+  const ux = b[0] - a[0], uz = b[2] - a[2], wx = c[0] - a[0], wz = c[2] - a[2];
+  const ny = uz * wx - ux * wz;
+  if (ny >= 0) return idx;
+  const out = idx.slice();
+  for (let i = 0; i < out.length; i += 3) { const t = out[i + 1]; out[i + 1] = out[i + 2]; out[i + 2] = t; }
+  return out;
 }

@@ -10,6 +10,7 @@ import { Color3, Color4 } from '@babylonjs/core/Maths/math.color';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { SkyMaterial } from '@babylonjs/materials/sky/skyMaterial';
 import { ImageProcessingConfiguration } from '@babylonjs/core/Materials/imageProcessingConfiguration';
+import { ColorCurves } from '@babylonjs/core/Materials/colorCurves';
 import { RIVER_Y } from './terrain';
 
 export interface Environment {
@@ -31,8 +32,20 @@ export function buildEnvironment(scene: Scene, quality: 'high' | 'low', mobile: 
   const ip = scene.imageProcessingConfiguration;
   ip.toneMappingEnabled = true;
   ip.toneMappingType = ImageProcessingConfiguration.TONEMAPPING_ACES;
-  ip.exposure = 1.25;
-  ip.contrast = 1.1;
+  // Milestone F: slightly lower exposure, more contrast and gently reduced saturation (colour
+  // curves run inside the material shaders: no extra full-screen pass)
+  ip.exposure = 1.18;
+  ip.contrast = 1.2;
+  ip.colorCurvesEnabled = true;
+  const curves = new ColorCurves();
+  curves.globalSaturation = -14;
+  curves.highlightsHue = 40; // warm highlights (sunlit stone)
+  curves.highlightsDensity = 12;
+  curves.highlightsSaturation = 10;
+  curves.shadowsHue = 215; // cool shadows (sky fill)
+  curves.shadowsDensity = 14;
+  curves.shadowsSaturation = 8;
+  ip.colorCurves = curves;
   ip.vignetteEnabled = true;
   ip.vignetteWeight = 1.4;
   ip.vignetteStretch = 0.4;
@@ -40,8 +53,8 @@ export function buildEnvironment(scene: Scene, quality: 'high' | 'low', mobile: 
 
   // Aerial perspective: blue-grey haze that swallows the distant ranges.
   scene.fogMode = Scene.FOGMODE_EXP2;
-  scene.fogDensity = 0.00085;
-  scene.fogColor = new Color3(0.68, 0.76, 0.85);
+  scene.fogDensity = 0.0008;
+  scene.fogColor = new Color3(0.7, 0.77, 0.85);
 
   const sky = new SkyMaterial('skyMat', scene);
   sky.backFaceCulling = false;
@@ -58,14 +71,14 @@ export function buildEnvironment(scene: Scene, quality: 'high' | 'low', mobile: 
   skybox.isPickable = false;
 
   const hemi = new HemisphericLight('hemi', new Vector3(0.1, 1, 0.05), scene);
-  hemi.intensity = 1.0;
+  hemi.intensity = 0.9;
   hemi.diffuse = new Color3(0.72, 0.82, 1.0); // cool skylight in the shadows
   hemi.groundColor = new Color3(0.4, 0.4, 0.3); // warm-green bounce from grass and stone
   hemi.specular = Color3.Black();
 
   const sun = new DirectionalLight('sun', SUN_DIR, scene);
-  sun.intensity = 1.55;
-  sun.diffuse = new Color3(1.0, 0.91, 0.76); // warm morning light
+  sun.intensity = 1.7;
+  sun.diffuse = new Color3(1.0, 0.9, 0.74); // warm morning light
   sun.specular = new Color3(0.3, 0.3, 0.25);
   sun.position = new Vector3(0, 100, 0);
 

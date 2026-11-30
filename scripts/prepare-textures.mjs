@@ -8,11 +8,8 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 // [polyhaven asset id, map, output name, size]
+// (Milestone F: the stone wall photos were replaced by scripts/generate-masonry.mjs)
 const TEXTURES = [
-  ['stone_wall', 'diff', 'wall_rough_diff', 1024],
-  ['stone_wall', 'nor_gl', 'wall_rough_nor', 512],
-  ['japanese_stone_wall', 'diff', 'wall_fine_diff', 1024],
-  ['japanese_stone_wall', 'nor_gl', 'wall_fine_nor', 512],
   ['leafy_grass', 'diff', 'grass_diff', 1024],
   ['rocky_terrain_02', 'diff', 'meadow_diff', 512],
   ['aerial_rocks_02', 'diff', 'cliff_diff', 1024],

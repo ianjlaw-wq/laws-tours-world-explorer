@@ -13,10 +13,12 @@ export interface Prefs {
   /** Milestone E: separate volumes (0..1) for the environment and for Killa's voice */
   ambVol: number;
   voiceVol: number;
+  /** Milestone F: graphics mode ('quality' = full effects, 'performance' = lighter rendering) */
+  gfx: 'quality' | 'performance';
 }
 
 export function loadPrefs(): Prefs {
-  const d: Prefs = { voice: true, subs: false, sound: true, ambVol: 0.8, voiceVol: 1 };
+  const d: Prefs = { voice: true, subs: false, sound: true, ambVol: 0.8, voiceVol: 1, gfx: 'quality' };
   try {
     const raw = localStorage.getItem(KEY);
     if (!raw) return d;
@@ -26,6 +28,7 @@ export function loadPrefs(): Prefs {
     if (typeof p.sound === 'boolean') d.sound = p.sound;
     if (typeof p.ambVol === 'number' && p.ambVol >= 0 && p.ambVol <= 1) d.ambVol = p.ambVol;
     if (typeof p.voiceVol === 'number' && p.voiceVol >= 0 && p.voiceVol <= 1) d.voiceVol = p.voiceVol;
+    if (p.gfx === 'quality' || p.gfx === 'performance') d.gfx = p.gfx;
   } catch { /* defaults */ }
   return d;
 }

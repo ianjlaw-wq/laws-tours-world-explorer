@@ -64,6 +64,10 @@ export function groundMaterial(scene: Scene, name: string, useSplat: boolean): C
     vec3 grass = mix(g1, meadow * 1.1, 0.25 + smoothstep(25.0, 200.0, dist) * 0.6);
     grass *= mix(vec3(0.74, 0.98, 0.58), vec3(1.04, 1.0, 0.74), smoothstep(0.3, 0.7, mac.r * 1.4 - 0.2));
     grass *= 0.82 + macro * 0.45;
+    // Milestone F: less saturated, olive lawn with drier, yellower patches (photographic look)
+    float gl = dot(grass, vec3(0.3, 0.59, 0.11));
+    grass = mix(vec3(gl), grass, 0.72) * vec3(1.04, 1.0, 0.86);
+    grass = mix(grass, grass * vec3(1.18, 1.05, 0.7), smoothstep(0.55, 0.8, mac.b) * 0.5);
 
     // biplanar granite on steep faces
     vec2 bw = pow(abs(Ng.xz), vec2(4.0));
@@ -71,13 +75,18 @@ export function groundMaterial(scene: Scene, name: string, useSplat: boolean): C
     vec3 cliff = texture2D(cliffTex, P.zy * 0.045).rgb * bw.x + texture2D(cliffTex, P.xy * 0.045).rgb * bw.y;
     float lum = dot(cliff, vec3(0.3, 0.59, 0.11));
     cliff = mix(vec3(lum) * vec3(0.98, 0.98, 1.0), cliff, 0.7);
+    // pale granite with dark vertical weathering streaks (rain run-off)
+    float streaks = texture2D(meadowTex, vec2((P.x + P.z) * 0.02, P.y * 0.0025)).r;
+    cliff *= mix(0.72, 1.18, streaks);
 
     float slope = 1.0 - Ng.y;
     float rockW = smoothstep(0.45, 0.66, slope + (macro - 0.5) * 0.3);
     vec3 col = mix(grass, cliff, rockW);
 
-    vec3 forest = mix(vec3(0.09, 0.19, 0.07), vec3(0.22, 0.35, 0.12), clamp(mac.g * 2.2 - 0.5, 0.0, 1.0));
-    forest *= 0.7 + 0.6 * g1.g;
+    vec3 forest = mix(vec3(0.08, 0.16, 0.07), vec3(0.2, 0.3, 0.13), clamp(mac.g * 2.2 - 0.5, 0.0, 1.0));
+    // cloud-forest canopy: crown-sized light/shadow mottling instead of flat green
+    float crowns = texture2D(grassTex, P.xz * 0.045).g;
+    forest *= 0.55 + 0.9 * crowns * crowns;
     col = mix(col, forest, vSplat.g * (1.0 - rockW * 0.75));
 
     vec3 dirt = texture2D(trailTex, P.xz * 0.3).rgb * vec3(1.0, 0.95, 0.88);
@@ -86,13 +95,17 @@ export function groundMaterial(scene: Scene, name: string, useSplat: boolean): C
     float snow = smoothstep(640.0, 760.0, P.y + macro * 90.0) * smoothstep(0.3, 0.65, Ng.y);
     col = mix(col, cliff * 0.9, smoothstep(330.0, 540.0, P.y) * (1.0 - snow));
     col = mix(col, vec3(0.93, 0.95, 0.99), snow);
+    // aerial perspective: distant slopes lose saturation and contrast before the fog takes them
+    float far = smoothstep(120.0, 1400.0, dist);
+    float cl = dot(col, vec3(0.3, 0.59, 0.11));
+    col = mix(col, mix(vec3(cl), vec3(0.52, 0.6, 0.68), 0.35), far * 0.55);
     baseColor.rgb = col;
   `);
   return m;
 }
 
 /** Granite masonry with per-block tint (vertex colours), normal map and moss on upward faces. */
-export function stoneMaterial(scene: Scene, name: string, kind: 'wall_rough' | 'wall_fine', tint: Color3): CustomMaterial {
+export function stoneMaterial(scene: Scene, name: string, kind: 'masonry_rough' | 'masonry_fine', tint: Color3): CustomMaterial {
   const m = new CustomMaterial(name, scene);
   m.diffuseTexture = tex(scene, `${kind}_diff`);
   m.bumpTexture = tex(scene, `${kind}_nor`);
@@ -103,9 +116,8 @@ export function stoneMaterial(scene: Scene, name: string, kind: 'wall_rough' | '
   m.AddUniform('mossTex', 'sampler2D', tex(scene, 'boulder_diff'));
   m.AddUniform('grassTex', 'sampler2D', tex(scene, 'grass_diff'));
   m.Fragment_Custom_Diffuse(`
-    // pale grey granite: pull the photo texture towards neutral grey
-    float sl = dot(baseColor.rgb, vec3(0.3, 0.59, 0.11));
-    baseColor.rgb = mix(vec3(sl), baseColor.rgb, 0.45) * 1.08;
+    // generated Inca masonry (already granite-grey): just a touch of overall warmth
+    baseColor.rgb *= vec3(1.06, 1.04, 1.0);
     vec3 Nm = normalize(vNormalW);
     float top = smoothstep(0.55, 0.9, Nm.y);
     vec3 P = vPositionW;
@@ -135,8 +147,11 @@ export function thatchMaterial(scene: Scene): StandardMaterial {
   const m = new StandardMaterial('thatchMat', scene);
   m.diffuseTexture = tex(scene, 'thatch_diff');
   m.bumpTexture = tex(scene, 'thatch_nor');
-  m.diffuseColor = new Color3(1.05, 0.92, 0.72);
+  m.diffuseColor = new Color3(1.0, 0.9, 0.72);
   m.specularColor = new Color3(0.02, 0.02, 0.02);
+  // Milestone F roof shells: robust to winding, lit on both sides
+  m.backFaceCulling = false;
+  m.twoSidedLighting = true;
   return m;
 }
 

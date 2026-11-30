@@ -385,6 +385,167 @@ if (want('saves')) {
   await b.ctx.close();
 }
 
+if (want('niches')) {
+  console.log('\n== Condor niches regression (touch) ==');
+  const nsave = {
+    v: 1, pos: { x: 27.8, y: -2, z: -18, heading: -Math.PI / 2 }, checkpoint: 'condor', coins: [], gold: 300,
+    puzzles: ['mp-turning-stones', 'mp-three-windows', 'mp-intihuatana'], discovered: [],
+    flags: { transformed: true, introDialogue: true, treasure: true }, objective: 'p4', heard: ['p2', 'p3', 'p4'],
+    artefacts: ['golden-llama', 'silver-moon', 'golden-sun'], clues: ['clue-star', 'clue-sun', 'clue-moon'], niches: ['', '', ''], savedAt: 1,
+  };
+  let { ctx, page } = await open({ touch: true, save: nsave });
+  const tapRow = async (row, which) => { await page.tap(`#pz-wheels .wheel-row:nth-child(${row + 1}) .wheel-btn:nth-of-type(${which + 1})`); await frames(page, 2); };
+  const openNiches = async () => {
+    await G(page, () => { const g = window.__ltwe; g.teleport(27.8, -18, -Math.PI / 2); });
+    await frames(page, 6);
+    await page.tap('#btn-action');
+    await frames(page, 30);
+  };
+  const Q = async () => (await state(page)).quests;
+  const N = async () => (await state(page)).niches;
+  await openNiches();
+  check('niche panel opens from the touch action button', (await Q()).active === 'niches');
+  // owner's scenario: one treasure placed, then cycling another niche must not take it
+  for (let i = 0; i < 3; i++) await tapRow(0, 1); // south: llama -> moon -> sun
+  await frames(page, 20);
+  let q = await Q();
+  check('one treasure placed and visible', JSON.stringify(q.nicheVisible) === JSON.stringify([['golden-sun'], [], []]), JSON.stringify(q.nicheVisible));
+  await page.screenshot({ path: 'test-output/f-niches-1.png' });
+  for (let i = 0; i < 2; i++) await tapRow(1, 1); // middle: llama -> moon (sun is skipped: it is in the south niche)
+  await frames(page, 20);
+  q = await Q();
+  check('placing a second treasure keeps the first one visible', JSON.stringify(q.nicheVisible) === JSON.stringify([['golden-sun'], ['silver-moon'], []]), JSON.stringify(q.nicheVisible));
+  await page.screenshot({ path: 'test-output/f-niches-2.png' });
+  await tapRow(2, 1); // north: only the llama is left
+  await frames(page, 20);
+  q = await Q();
+  let st = await state(page);
+  check('all three treasures shown at once (wrong order: no opening)', JSON.stringify(q.nicheVisible) === JSON.stringify([['golden-sun'], ['silver-moon'], ['golden-llama']]) && !st.puzzles.includes('mp-condor'), JSON.stringify(q.nicheVisible));
+  check('wrong order gives clear feedback', /Nothing happens/.test(await page.textContent('#pz-status')));
+  await page.screenshot({ path: 'test-output/f-niches-3.png' });
+  // rapid taps on one niche never duplicate or remove other treasures
+  for (let i = 0; i < 9; i++) await page.tap('#pz-wheels .wheel-row:nth-child(3) .wheel-btn:nth-of-type(2)');
+  await frames(page, 10);
+  let n = await N();
+  const others = n.filter((x, i) => i !== 2);
+  check('rapid taps: no duplicates, other niches untouched', others.join() === 'golden-sun,silver-moon' && new Set(n.filter(Boolean)).size === n.filter(Boolean).length, JSON.stringify(n));
+  // re-arrange into a partial state: south = sun, middle = empty, north = empty... then reload
+  await tapRow(1, 0); // middle back to... (prev) llama/empty cycle
+  while ((await N())[1] !== '') await tapRow(1, 1);
+  while ((await N())[2] !== '') await tapRow(2, 1);
+  while ((await N())[0] !== 'golden-sun') await tapRow(0, 1);
+  await tapRow(2, 1); // north gets the first free treasure (llama)
+  n = await N();
+  check('partial placement state', n[0] === 'golden-sun' && n[1] === '' && n[2] !== '', JSON.stringify(n));
+  const partial = [...n];
+  // save & reload (Continue) partway through
+  await page.waitForTimeout(300);
+  await page.reload();
+  await page.waitForSelector('#start-btn:not([hidden])', { timeout: 180000 });
+  await page.tap('#start-btn');
+  await page.waitForTimeout(800);
+  await frames(page, 10);
+  check('reload restores the placed treasures', JSON.stringify(await N()) === JSON.stringify(partial), JSON.stringify(await N()));
+  await openNiches();
+  await frames(page, 20);
+  q = await Q();
+  check('restored treasures are visible after reload', JSON.stringify(q.nicheVisible) === JSON.stringify(partial.map((x) => (x ? [x] : []))), JSON.stringify(q.nicheVisible));
+  await page.screenshot({ path: 'test-output/f-niches-reloaded.png' });
+  // complete in a different order: north (moon) first, then middle (llama)
+  while ((await N())[2] !== 'silver-moon') await tapRow(2, 1);
+  check('sun still visible after moving the north treasure', (await Q()).nicheVisible[0][0] === 'golden-sun');
+  while ((await N())[1] !== 'golden-llama' && !(await state(page)).puzzles.includes('mp-condor')) await tapRow(1, 1);
+  await frames(page, 20);
+  st = await state(page);
+  check('correct order opens the condor', st.puzzles.includes('mp-condor') && st.objective === 'p4in', JSON.stringify(st.niches));
+  check('all three treasures remain visible after solving', JSON.stringify(st.quests.nicheVisible) === JSON.stringify([['golden-sun'], ['golden-llama'], ['silver-moon']]), JSON.stringify(st.quests.nicheVisible));
+  await frames(page, 220);
+  check('lid slid away', (await Q()).lidOpen);
+  const down = await G(page, (pts) => { const g = window.__ltwe; g.teleport(pts[0][0], pts[0][1]); return g.travel(pts.slice(1), false, 120); }, ROUTES.p4in);
+  check('down into the chamber', down.arrived);
+  await G(page, () => window.__ltwe.travel([[33.75, -7.6]], false, 20));
+  await frames(page, 3);
+  await page.tap('#btn-action');
+  await frames(page, 4);
+  st = await state(page);
+  check('golden condor collected by touch -> finale', st.artefacts.includes('golden-condor') && st.flags.complete && st.modal === 'cinematic', st.modal);
+  await page.tap('#era-skip');
+  await frames(page, 10);
+  check('completion panel', (await state(page)).modal === 'complete');
+  await page.tap('#complete-close');
+  await frames(page, 20);
+  const before = await G(page, () => ({ x: window.__ltwe.player.pos.x, z: window.__ltwe.player.pos.z }));
+  const walk = await G(page, (p) => window.__ltwe.travel([[p.x, p.z - 3]], false, 10), before);
+  check('free exploration afterwards', (await state(page)).modal === 'none' && walk.arrived);
+  // completed state survives a reload
+  await page.reload();
+  await page.waitForSelector('#start-btn:not([hidden])', { timeout: 180000 });
+  await page.tap('#start-btn');
+  await page.waitForTimeout(800);
+  await frames(page, 10);
+  st = await state(page);
+  check('reload after completion: complete, 4 artefacts, niches kept', st.flags.complete && st.artefacts.length === 4 && st.niches.join() === 'golden-sun,golden-llama,silver-moon' && st.quests.lidOpen && !st.quests.condor);
+  await ctx.close();
+}
+
+if (want('f')) {
+  console.log('\n== Milestone F: rendering, condors, graphics mode, audio ==');
+  const fsave = { v: 1, pos: { x: -2, y: 0.6, z: 16, heading: Math.PI }, checkpoint: 'chamber', coins: [], gold: 0, puzzles: ['mp-turning-stones'], discovered: [], flags: { transformed: true, introDialogue: true, treasure: true }, objective: 'p2go', artefacts: ['golden-llama'], heard: ['p2'], savedAt: 1 };
+  const { ctx, page } = await open({ save: fsave });
+  await frames(page, 30);
+  const r = await G(page, () => {
+    const g = window.__ltwe;
+    const sc = g.camera.cam.getScene();
+    const texNames = sc.textures.map((t) => t.name || t.url || '');
+    const roofs = sc.getMeshByName('eraRoofs');
+    const act = sc.getActiveMeshes();
+    let tris = 0;
+    for (let i = 0; i < act.length; i++) { const m = act.data[i]; tris += ((m.getTotalIndices?.() ?? 0) / 3) * (m.thinInstanceCount || 1); }
+    return {
+      masonry: texNames.some((n) => /masonry_fine_diff/.test(n)) && texNames.some((n) => /masonry_rough_nor/.test(n)),
+      oldWall: texNames.some((n) => /wall_(rough|fine)/.test(n)),
+      roofs: roofs ? { enabled: roofs.isEnabled(), verts: roofs.getTotalVertices(), y: roofs.position.y } : null,
+      tris: Math.round(tris),
+    };
+  });
+  check('generated Inca masonry textures in use (old photo walls gone)', r.masonry && !r.oldWall);
+  check('thatch roof shells present in the living city', r.roofs && r.roofs.enabled && r.roofs.verts > 5000 && Math.abs(r.roofs.y) < 1e-6, JSON.stringify(r.roofs));
+  check('triangle budget: plaza view under 900k (was ~1.49M in Milestone E)', r.tris < 900000, `${r.tris}`);
+  // condors: move, bank in turns, flap occasionally
+  const c0 = (await state(page)).condors;
+  await frames(page, 400);
+  const c1 = (await state(page)).condors;
+  check('condors fly (all moved) and bank', c1.every((c, i) => Math.hypot(c.x - c0[i].x, c.z - c0[i].z) > 3) && c1.some((c) => Math.abs(c.bank) > 0.02), JSON.stringify(c1.map((c) => [c.mode, +c.bank.toFixed(2)])));
+  check('condors stay in a plausible altitude band', c1.every((c) => c.y > 20 && c.y < 260), JSON.stringify(c1.map((c) => Math.round(c.y))));
+  // graphics mode toggle and persistence
+  await G(page, () => document.getElementById('btn-settings').click());
+  await frames(page, 3);
+  await G(page, () => document.getElementById('set-gfx').click());
+  await frames(page, 5);
+  const gm = await G(page, () => ({ txt: document.getElementById('set-gfx').textContent, pref: JSON.parse(localStorage.getItem('ltwe.prefs.v1')).gfx, grass: window.__ltwe.camera.cam.getScene().getMeshByName('grassTufts')?.isVisible }));
+  check('Graphics: Performance mode applies and is saved', gm.txt === 'Performance' && gm.pref === 'performance' && gm.grass === false, JSON.stringify(gm));
+  await G(page, () => document.getElementById('set-gfx').click());
+  await frames(page, 5);
+  check('Graphics: back to Quality', (await G(page, () => document.getElementById('set-gfx').textContent)) === 'Quality');
+  await G(page, () => document.getElementById('settings-close').click());
+  // richer ambience: run every new natural sound once with audio running
+  const au = await G(page, () => {
+    const a = window.__ltwe.adventure.d.audio;
+    a.start();
+    const out = [];
+    for (const f of ['sparrowSong', 'tinamou', 'swallows', 'crickets', 'raptor', 'chirp', 'murmur']) { try { a[f](); out.push(f); } catch (e) { out.push(f + ':' + e.message); } }
+    a.setListener(0, 0, 0, 0, 0.6, false);
+    a.animalCall(2, 1, 2, true);
+    a.footstep(5, true); a.footstep(2, false);
+    return out;
+  });
+  check('natural ambience calls play without errors', au.every((x) => !x.includes(':')), au.join(','));
+  // regenerated pronunciation clips are referenced by the manifest
+  const man = await G(page, async () => (await fetch(window.location.pathname + 'voice/9f1ea168.mp3')).ok);
+  check('regenerated "Machu Picchu" clip served', man);
+  await ctx.close();
+}
+
 if (want('voice')) {
   console.log('\n== Killa voice clips ==');
   const { ctx, page } = await open();

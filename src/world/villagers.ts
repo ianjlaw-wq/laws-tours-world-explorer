@@ -91,23 +91,23 @@ export class Villagers {
     // shawl (lliclla) / mantle (yacolla) over the shoulders: second colour
     P('mantle', vcolour(bake(MeshBuilder.CreateSphere('vMantle', { diameter: 0.46, segments: 6 }, scene), 0, 0.5, -0.03, 1, 0.45, 0.78), [1, 1, 1]));
     {
-      const skull = vcolour(bake(MeshBuilder.CreateSphere('vHead', { diameter: 0.21, segments: 8 }, scene), 0, 0.12, 0.01, 0.9, 1.05, 1), [1, 1, 1]);
-      const hair = vcolour(bake(MeshBuilder.CreateSphere('vHair', { diameter: 0.225, segments: 8, slice: 0.6 }, scene), 0, 0.14, -0.01, 0.92, 1, 1), [0.09, 0.08, 0.07]);
+      const skull = vcolour(bake(MeshBuilder.CreateSphere('vHead', { diameter: 0.21, segments: 6 }, scene), 0, 0.12, 0.01, 0.9, 1.05, 1), [1, 1, 1]);
+      const hair = vcolour(bake(MeshBuilder.CreateSphere('vHair', { diameter: 0.225, segments: 6, slice: 0.6 }, scene), 0, 0.14, -0.01, 0.92, 1, 1), [0.09, 0.08, 0.07]);
       const neck = vcolour(bake(MeshBuilder.CreateCylinder('vNeck', { height: 0.1, diameter: 0.085, tessellation: 6 }, scene), 0, 0.0, 0), [1, 1, 1]);
-      const nose = vcolour(bake(MeshBuilder.CreateSphere('vNose', { diameter: 0.035, segments: 4 }, scene), 0, 0.1, 0.1), [0.95, 0.95, 0.95]);
+      const nose = vcolour(bake(MeshBuilder.CreateSphere('vNose', { diameter: 0.035, segments: 2 }, scene), 0, 0.1, 0.1), [0.95, 0.95, 0.95]);
       P('head', Mesh.MergeMeshes([skull, hair, neck, nose], true)!);
     }
-    P('braid', vcolour(bake(MeshBuilder.CreateCapsule('vBraid', { height: 0.4, radius: 0.028 }, scene), 0, -0.05, -0.11, 1, 1, 1, 0.15), [0.09, 0.08, 0.07]));
-    P('armU', vcolour(bake(MeshBuilder.CreateCapsule('vArmU', { height: 0.32, radius: 0.05 }, scene), 0, -0.14, 0), [1, 1, 1]), n * 2);
+    P('braid', vcolour(bake(MeshBuilder.CreateCapsule('vBraid', { height: 0.4, radius: 0.028, tessellation: 5, subdivisions: 1, capSubdivisions: 1 }, scene), 0, -0.05, -0.11, 1, 1, 1, 0.15), [0.09, 0.08, 0.07]));
+    P('armU', vcolour(bake(MeshBuilder.CreateCapsule('vArmU', { height: 0.32, radius: 0.05, tessellation: 7, subdivisions: 1, capSubdivisions: 2 }, scene), 0, -0.14, 0), [1, 1, 1]), n * 2);
     {
-      const fore = vcolour(bake(MeshBuilder.CreateCapsule('vArmL', { height: 0.3, radius: 0.04 }, scene), 0, -0.13, 0), [1, 1, 1]);
-      const hand = vcolour(bake(MeshBuilder.CreateSphere('vHand', { diameter: 0.08, segments: 5 }, scene), 0, -0.29, 0.01, 0.8, 1.1, 1), [1, 1, 1]);
+      const fore = vcolour(bake(MeshBuilder.CreateCapsule('vArmL', { height: 0.3, radius: 0.04, tessellation: 7, subdivisions: 1, capSubdivisions: 2 }, scene), 0, -0.13, 0), [1, 1, 1]);
+      const hand = vcolour(bake(MeshBuilder.CreateSphere('vHand', { diameter: 0.08, segments: 3 }, scene), 0, -0.29, 0.01, 0.8, 1.1, 1), [1, 1, 1]);
       P('armL', Mesh.MergeMeshes([fore, hand], true)!, n * 2);
     }
-    P('legU', vcolour(bake(MeshBuilder.CreateCapsule('vLegU', { height: 0.46, radius: 0.065 }, scene), 0, -0.2, 0), [1, 1, 1]), n * 2);
+    P('legU', vcolour(bake(MeshBuilder.CreateCapsule('vLegU', { height: 0.46, radius: 0.065, tessellation: 8, subdivisions: 1, capSubdivisions: 2 }, scene), 0, -0.2, 0), [1, 1, 1]), n * 2);
     {
-      const shin = vcolour(bake(MeshBuilder.CreateCapsule('vLegL', { height: 0.44, radius: 0.05 }, scene), 0, -0.19, 0), [1, 1, 1]);
-      const foot = vcolour(bake(MeshBuilder.CreateSphere('vFoot', { diameter: 0.1, segments: 5 }, scene), 0, -0.42, 0.05, 0.85, 0.45, 1.7), [0.62, 0.5, 0.38]);
+      const shin = vcolour(bake(MeshBuilder.CreateCapsule('vLegL', { height: 0.44, radius: 0.05, tessellation: 7, subdivisions: 1, capSubdivisions: 2 }, scene), 0, -0.19, 0), [1, 1, 1]);
+      const foot = vcolour(bake(MeshBuilder.CreateSphere('vFoot', { diameter: 0.1, segments: 3 }, scene), 0, -0.42, 0.05, 0.85, 0.45, 1.7), [0.62, 0.5, 0.38]);
       P('legL', Mesh.MergeMeshes([shin, foot], true)!, n * 2);
     }
     // tools and loads
