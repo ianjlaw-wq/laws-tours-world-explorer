@@ -11,6 +11,21 @@ export const OBJECTIVES: Record<string, string> = {
   puzzle: 'You found the carved doorway! Examine the turning stones in front of it.',
   chamber: 'The way is open. Enter the hidden chamber.',
   explore: 'Explore freely. Discover every landmark of Machu Picchu.',
+  // Milestone E: the four-puzzle adventure
+  p2go: 'Follow the new trail of gold to the Temple of the Three Windows, beside the Sacred Plaza.',
+  p2: 'Read the three clue stones around the Sacred Plaza, then set the carved window stones.',
+  p3go: 'Follow the gold north to the Intihuatana and climb its steps.',
+  p3: 'Turn the sun until the Intihuatana\'s shadow touches its three marked stones, in order.',
+  p4go: 'Follow the gold down to the Temple of the Condor, in the eastern part of the city.',
+  p4: 'Return the llama, the moon and the sun to the three niches beside the Temple of the Condor.',
+  p4in: 'The condor has opened its way. Go down the stairway beside its head stone.',
+  complete: 'Adventure complete! Explore freely and look for the remaining hidden coins.',
+};
+
+/** Objectives that belong to each puzzle (navigation, beacon, Killa's whereabouts). */
+export const STAGE_OF: Record<string, number> = {
+  walk: 1, meet: 1, gold: 1, puzzle: 1, chamber: 1, explore: 2,
+  p2go: 2, p2: 2, p3go: 3, p3: 3, p4go: 4, p4: 4, p4in: 4, complete: 5,
 };
 
 /** Landmark notes keyed by ZONES name. */
@@ -28,6 +43,8 @@ export const LANDMARK_NOTES: Record<string, Note> = {
   'Eastern Residential Sector': { kind: 'history', title: 'Residential sector', text: 'Groups of houses around small courtyards. Ordinary walls used fieldstone set in clay mortar; the finest fitted masonry was reserved for important buildings.' },
   'The Carved Doorway': { kind: 'story', title: 'The Carved Doorway', text: 'A sealed doorway with a golden sun, guarded by three turning stones. The doorway, its decorations and the stones are invented for the game.' },
   'The Hidden Chamber': { kind: 'story', title: 'The Hidden Chamber', text: 'This chamber and its stone mechanism are invented for the game. No such room is known at Machu Picchu.' },
+  'Temple of the Three Windows': { kind: 'history', title: 'Temple of the Three Windows', text: 'A hall of large polished blocks whose east wall has three trapezoidal windows looking over the Main Plaza. Some writers link the windows to the Inca origin story of Tambo Toco, a hill with three openings from which the first Inca ancestors emerged. The carved window stones in this game are invented.' },
+  'The Condor\'s Hidden Chamber': { kind: 'story', title: 'The Condor\'s Chamber', text: 'This chamber, its stairway, the niche wall and the golden condor are invented for the game. Real rooms and cave-like spaces do exist beneath the rocks of the Temple of the Condor, but nothing like this is known there.' },
 };
 
 export const GENERAL_NOTES: Note[] = [
@@ -36,6 +53,32 @@ export const GENERAL_NOTES: Note[] = [
   { kind: 'history', title: 'Inca stonework', text: 'Important buildings used precisely fitted blocks without mortar. Walls often lean slightly inwards and doorways and windows are trapezoidal, which helps them withstand earthquakes.' },
   { kind: 'story', title: 'The transformation', text: 'The game shows the site "coming to life" as a living settlement around 1450. The people, roofs, crops and smoke are an artistic impression, not a reconstruction of a specific day.' },
   { kind: 'story', title: 'Killa', text: 'Killa is a fictional character. Her name means "moon" in Quechua. Her legend of the hidden chamber is part of the game\'s story.' },
+  { kind: 'history', title: 'Seasons south of the equator', text: 'Machu Picchu lies about 13 degrees south of the equator, so June brings the shortest days (winter) and December the longest (summer). The June solstice was celebrated by the Inca as Inti Raymi, the festival of the sun.' },
+  { kind: 'history', title: 'Sun, moon and stars', text: 'The Inca honoured Inti (the sun), Mama Killa (the moon) and stars such as Chaska (Venus, the morning star). Andean peoples watched the sky closely to time planting and festivals.' },
+];
+
+/** The four puzzles of the Machu Picchu adventure (all mechanisms are invented for the game). */
+export const PUZZLES = [
+  { id: 'mp-turning-stones', name: 'The Turning Stones', place: 'Carved doorway below the terraces' },
+  { id: 'mp-three-windows', name: 'The Window Stones', place: 'Temple of the Three Windows' },
+  { id: 'mp-intihuatana', name: 'The Shadow of the Sun', place: 'Intihuatana' },
+  { id: 'mp-condor', name: 'The Condor\'s Niches', place: 'Temple of the Condor' },
+];
+
+/** Collectible artefacts (all fictional). */
+export const ARTEFACTS: Record<string, { name: string; text: string }> = {
+  'golden-llama': { name: 'Golden Llama', text: 'A small golden llama from the hidden chamber below the terraces.' },
+  'silver-moon': { name: 'Silver Moon Disc', text: 'A silver disc carved with a crescent moon, from the Temple of the Three Windows.' },
+  'golden-sun': { name: 'Golden Sun Disc', text: 'A golden disc with eight rays, raised by the shadow of the Intihuatana.' },
+  'golden-condor': { name: 'Golden Condor', text: 'A golden condor with outstretched wings, from the chamber beneath the Temple of the Condor.' },
+};
+export const ARTEFACT_ORDER = ['golden-llama', 'silver-moon', 'golden-sun', 'golden-condor'];
+
+/** Clue stones around the Sacred Plaza: which symbol belongs in which window (I = left, seen from inside). */
+export const WINDOW_CLUES: Array<{ id: string; window: number; glyph: 'star' | 'sun' | 'moon'; text: string }> = [
+  { id: 'clue-star', window: 0, glyph: 'star', text: 'One notch, and the morning star.' },
+  { id: 'clue-sun', window: 1, glyph: 'sun', text: 'Two notches, and the sun.' },
+  { id: 'clue-moon', window: 2, glyph: 'moon', text: 'Three notches, and the moon.' },
 ];
 
 // ---------------- Dialogue ----------------
@@ -170,11 +213,133 @@ export const REPEAT_DIALOGUE: Record<string, DialogueNode> = {
   },
 };
 
-export const AFTER_DIALOGUE: Record<string, DialogueNode> = {
+// ---------------- Milestone E: Killa waits ahead of the explorer at each new puzzle ----------------
+
+const finish = (text: string): DialogueChoice => ({ text, next: null, effect: 'stationDone' });
+
+/** At the Sacred Plaza, after the golden llama. */
+export const P2_DIALOGUE: Record<string, DialogueNode> = {
   start: {
     speaker: K,
-    text: 'You opened it? Then the elders were right after all. The mountain has many more secrets. Walk freely, traveller.',
-    choices: [{ text: 'Goodbye, Killa.', next: null }],
+    text: 'You found the golden llama! The elders will hardly believe it. But the mountain has more to show you.',
+    choices: [], next: 'windows',
+  },
+  windows: {
+    speaker: K,
+    text: 'This is the Temple of the Three Windows. Its windows look east, towards the rising sun.',
+    note: LANDMARK_NOTES['Temple of the Three Windows'],
+    choices: [], next: 'task',
+  },
+  task: {
+    speaker: K,
+    text: 'In our story, each window held a carved stone: the morning star, the sun, or the moon. Three clue stones around this plaza tell which belongs where. Count their notches.',
+    choices: [
+      finish('I\'ll find the clue stones.'),
+      { text: 'Notches?', next: 'notches' },
+    ],
+  },
+  notches: {
+    speaker: K,
+    text: 'Above each window, the lintel is marked with one, two or three notches. Match each clue stone to its window, then turn the window stones.',
+    choices: [finish('Thank you, Killa.')],
+  },
+};
+
+/** At the foot of the Intihuatana, after the silver moon. */
+export const P3_DIALOGUE: Record<string, DialogueNode> = {
+  start: {
+    speaker: K,
+    text: 'The silver moon! You read the windows well. Now look up.',
+    choices: [], next: 'inti',
+  },
+  inti: {
+    speaker: K,
+    text: 'Above us stands the Intihuatana. People call it the hitching post of the sun. In our story, its shadow keeps the calendar.',
+    note: LANDMARK_NOTES.Intihuatana,
+    choices: [], next: 'task',
+  },
+  task: {
+    speaker: K,
+    text: 'Move the sun across the sky and through the seasons. Let the shadow touch the three marked stones in order: winter\'s dawn, the noon of the equal day, and then summer\'s dusk.',
+    choices: [
+      finish('I\'ll climb up.'),
+      { text: 'Winter in June?', next: 'seasons' },
+    ],
+  },
+  seasons: {
+    speaker: K,
+    text: 'Yes! Here, south of the equator, June brings the shortest days, and December the longest. The equal day falls between them, in March and September.',
+    note: GENERAL_NOTES[5],
+    choices: [finish('I understand. I\'m on my way.')],
+  },
+};
+
+/** Beside the Temple of the Condor, after the golden sun. */
+export const P4_DIALOGUE: Record<string, DialogueNode> = {
+  start: {
+    speaker: K,
+    text: 'The golden sun! Now you carry the llama, the moon and the sun.',
+    choices: [], next: 'condor',
+  },
+  condor: {
+    speaker: K,
+    text: 'This is the Temple of the Condor. Can you see the great rock wings, and the head stone lying on the ground?',
+    note: LANDMARK_NOTES['Temple of the Condor'],
+    choices: [], next: 'task',
+  },
+  task: {
+    speaker: K,
+    text: 'Beside it stands a wall with three niches. Give each treasure back to the niche that bears its sign, and perhaps the condor will show you what it guards.',
+    choices: [finish('Let\'s find out.')],
+  },
+};
+
+/** After the golden condor: the end of the Machu Picchu adventure. */
+export const END_DIALOGUE: Record<string, DialogueNode> = {
+  start: {
+    speaker: K,
+    text: 'The golden condor! You have done what our stories only dreamed of.',
+    choices: [], next: 'thanks',
+  },
+  thanks: {
+    speaker: K,
+    text: 'Thank you, traveller. Machu Picchu has shared its secrets with you. Stay as long as you like. There may still be gold hidden around the city.',
+    choices: [finish('Thank you, Killa.')],
+  },
+};
+
+/** Killa's answer to "Where should I go?" for each objective. */
+export const STAGE_HINTS: Record<string, string> = {
+  chamber: 'The doorway is open! Go into the hidden chamber beneath the terraces.',
+  p2go: 'Follow the new trail of gold across the Main Plaza and up the western steps, to the Temple of the Three Windows.',
+  p2: 'Read the three clue stones around the Sacred Plaza. Then turn the window stones inside the Temple of the Three Windows.',
+  p3go: 'Climb the steps of the Intihuatana, just north of the Sacred Plaza.',
+  p3: 'Let the shadow touch the three marked stones: winter\'s dawn, then the noon of the equal day, then summer\'s dusk.',
+  p4go: 'Go down to the Temple of the Condor, in the eastern part of the city. The gold will show you the way.',
+  p4: 'Return the three treasures to the niches beside the Temple of the Condor. Each niche bears a sign.',
+  p4in: 'The condor has opened its way. Go down the stairway beside its head stone.',
+  complete: 'Your adventure is complete. Walk freely, and see how many hidden coins you can find.',
+};
+
+/** Later conversations once the first puzzle is behind the explorer. */
+export const STAGE_REPEAT: Record<string, DialogueNode> = {
+  start: {
+    speaker: K,
+    text: 'Hello again, traveller. How can I help you?',
+    choices: [
+      { text: 'Where should I go?', next: 'hint' },
+      { text: 'Tell me about the treasures.', next: 'treasures' },
+      { text: 'Goodbye.', next: null },
+    ],
+  },
+  hint: { speaker: K, text: '', choices: [{ text: 'Thank you.', next: null }] },
+  treasures: {
+    speaker: K,
+    text: 'The llama, the moon, the sun and the condor. These treasures belong to our story, not to the history books. But the Inca did make small figures of gold and silver as offerings.',
+    choices: [
+      { text: 'Where should I go?', next: 'hint' },
+      { text: 'Goodbye.', next: null },
+    ],
   },
 };
 
@@ -183,4 +348,7 @@ export const CHECKPOINTS: Record<string, { x: number; z: number; heading: number
   guardhouse: { x: 2, z: -110, heading: 0, label: 'Guardhouse' },
   mechanism: { x: 14, z: -35.5, heading: Math.PI, label: 'Plaza' },
   chamber: { x: 14, z: -41, heading: Math.PI, label: 'Hidden Chamber' },
+  windows: { x: -29.5, z: 32, heading: Math.PI / 2, label: 'Sacred Plaza' },
+  inti: { x: -32, z: 47, heading: 0, label: 'Intihuatana' },
+  condor: { x: 28.5, z: -12, heading: Math.PI, label: 'Temple of the Condor' },
 };

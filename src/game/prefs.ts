@@ -10,10 +10,13 @@ export interface Prefs {
   subs: boolean;
   /** ambient sound and effects */
   sound: boolean;
+  /** Milestone E: separate volumes (0..1) for the environment and for Killa's voice */
+  ambVol: number;
+  voiceVol: number;
 }
 
 export function loadPrefs(): Prefs {
-  const d: Prefs = { voice: true, subs: false, sound: true };
+  const d: Prefs = { voice: true, subs: false, sound: true, ambVol: 0.8, voiceVol: 1 };
   try {
     const raw = localStorage.getItem(KEY);
     if (!raw) return d;
@@ -21,6 +24,8 @@ export function loadPrefs(): Prefs {
     if (typeof p.voice === 'boolean') d.voice = p.voice;
     if (typeof p.subs === 'boolean') d.subs = p.subs;
     if (typeof p.sound === 'boolean') d.sound = p.sound;
+    if (typeof p.ambVol === 'number' && p.ambVol >= 0 && p.ambVol <= 1) d.ambVol = p.ambVol;
+    if (typeof p.voiceVol === 'number' && p.voiceVol >= 0 && p.voiceVol <= 1) d.voiceVol = p.voiceVol;
   } catch { /* defaults */ }
   return d;
 }

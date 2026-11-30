@@ -61,6 +61,20 @@ export const MECHANISM = { x: 14, z: -38.6 };
 export const OVERLOOK = { x: 102, z: -194 };
 export const VILLAGER_HOME = { x: 5, z: -116, y: AG_TOP_Y };
 
+// ---- Milestone E puzzles (fictional mechanisms at real landmarks; labelled Story in game) ----
+/** Temple of the Three Windows: east wall at x = WIN.wx, three windows centred at WIN.zs. */
+export const WIN = { wx: -23.6, z0: 26, z1: 38, zs: [29, 32, 35], w: 1.3, sill: 1.8, top: 3.35, stand: { x: -27.2, z: 32 } };
+/** Intihuatana: centre of the carved stone; top platform height. */
+export const INTI = { x: -32, z: 62, top: 4 + 2.5 * 3 };
+/** Temple of the Condor: head stone, niche wall (east face at x = niche.x) and the hidden chamber. */
+export const CONDOR = {
+  x: 34, z: -20,
+  niche: { x: 26.0, zs: [-20.5, -18, -15.5], stand: { x: 27.8, z: -18 } },
+  // stairwell descends northwards from the head stone into the chamber
+  well: { x: 34, w: 1.5, zTop: -17.1, zBottom: -12.6 },
+  room: { x0: 30, x1: 37.5, z0: -13.6, z1: -5.6, floor: -6.2, ceil: -2.6 },
+};
+
 export interface Pad {
   x0: number; x1: number; z0: number; z1: number;
   /** target height inside the rectangle */
@@ -92,13 +106,17 @@ export const PADS: Pad[] = [
   { x0: -24, x1: 8, z0: -124, z1: AG_Z_END, h: flat(AG_TOP_Y), blend: 6 },
   // Hidden chamber floor (keeps terrain out of the room)
   { x0: 9, x1: 19, z0: -51.5, z1: -43.5, h: flat(-0.3), blend: 1 },
+  // Temple of the Condor hidden chamber (aligned to the 2.5 m terrain grid; roofed by a lawn patch)
+  { x0: 30, x1: 37.5, z0: -15, z1: -5, h: flat(-6.4), blend: 0.5 },
   // Sun Gate saddle
   { x0: 142, x1: 172, z0: -260, z1: -232, h: (x, z) => 74 + Math.max(0, ((x - 150) - (z + 239)) * 0.06), blend: 6 },
 ];
 
 /** Named areas for the location banner. Checked in order; first match wins. */
-export interface Zone { name: string; x: number; z: number; r: number }
+export interface Zone { name: string; x: number; z: number; r: number; /** only below this height */ maxY?: number }
 export const ZONES: Zone[] = [
+  { name: 'The Condor\'s Hidden Chamber', x: 33.75, z: -10, r: 4.6, maxY: -4 },
+  { name: 'Temple of the Three Windows', x: -27, z: 32, r: 5 },
   { name: 'Inti Punku · The Sun Gate', x: 150, z: -239, r: 22 },
   { name: 'The Guardhouse', x: -12, z: -115, r: 16 },
   { name: 'Intihuatana', x: -30, z: 60, r: 12 },
@@ -108,7 +126,7 @@ export const ZONES: Zone[] = [
   { name: 'Sacred Rock', x: 0, z: 78, r: 12 },
   { name: 'Main Plaza', x: 0, z: 12, r: 26 },
   { name: 'Eastern Residential Sector', x: 36, z: 25, r: 26 },
-  { name: 'The Hidden Chamber', x: 14, z: -47.5, r: 3.2 },
+  { name: 'The Hidden Chamber', x: 14, z: -47.5, r: 3.2, maxY: 1.5 },
   { name: 'The Carved Doorway', x: 14, z: -40, r: 8 },
   { name: 'Agricultural Terraces', x: -2, z: -75, r: 40 },
   { name: 'The Inca Trail', x: 80, z: -175, r: 120 },

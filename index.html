@@ -82,11 +82,21 @@
 
     <!-- Stone mechanism puzzle -->
     <div id="puzzle" class="panel" hidden>
-      <div class="panel-title">The Turning Stones</div>
+      <div class="panel-title" id="pz-title">The Turning Stones</div>
       <div id="pz-hint"></div>
       <div id="pz-wheels"></div>
       <div id="pz-status"></div>
       <div class="panel-foot"><span class="tag story">Story</span> This mechanism is invented for the game. <button id="pz-close" class="link-btn">Step back</button></div>
+    </div>
+
+    <!-- Adventure complete -->
+    <div id="complete" hidden>
+      <div class="complete-box">
+        <div class="complete-kicker">Machu Picchu</div>
+        <h2>Adventure complete</h2>
+        <div id="complete-stats"></div>
+        <button id="complete-close" class="set-btn primary">Keep exploring</button>
+      </div>
     </div>
 
     <!-- Explorer's Journal -->
@@ -107,6 +117,8 @@
         <div class="set-row"><span>🔊 Killa's voice</span><button id="set-voice" class="set-btn">On</button></div>
         <div class="set-row"><span>CC Subtitles</span><button id="set-subs" class="set-btn">Off</button></div>
         <div class="set-row"><span>🎵 Sound &amp; ambience</span><button id="set-sound" class="set-btn">On</button></div>
+        <div class="set-row"><label for="set-voicevol">Voice volume</label><input id="set-voicevol" type="range" min="0" max="100" step="5" /></div>
+        <div class="set-row"><label for="set-ambvol">Ambience volume</label><input id="set-ambvol" type="range" min="0" max="100" step="5" /></div>
         <p id="set-voice-name" class="set-note"></p>
         <div class="set-actions">
           <button id="set-help" class="set-btn">Controls</button>

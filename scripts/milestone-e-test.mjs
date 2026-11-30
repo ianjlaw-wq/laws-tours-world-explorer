@@ -33,7 +33,7 @@ const errors = [];
 const r1 = (v) => Math.round(v * 10) / 10;
 
 /** Open the game. `save` = localStorage save JSON to install first (null = fresh). */
-async function open({ touch = false, save = null, quality = 'low', w = 960, h = 540, prefs = null } = {}) {
+async function open({ touch = false, save = null, quality = 'low', w = 800, h = 450, prefs = null } = {}) {
   const ctx = await browser.newContext(touch
     ? { viewport: { width: 844, height: 390 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true }
     : { viewport: { width: w, height: h } });
@@ -157,6 +157,283 @@ if (want('run')) {
   await down(5, runR.x, runR.y); await up(5);
   check('tap RUN again returns to walking', !(await G(tp, () => window.__ltwe.input.runToggle)));
   await t.ctx.close();
+}
+
+
+// ---------------------------------------------------------------------------------------------
+const ROUTES = {
+  p2: [[14, -35.5], [8, -26], [-2, -12], [-10, -2], [-14.6, 2], [-21, 2], [-23, 5], [-23.6, 12], [-23.8, 21.5], [-27, 23.6], [-31.3, 24.2], [-31.3, 29.5], [-28.4, 32]],
+  p3: [[-28.4, 32], [-31, 31], [-31.5, 40], [-32, 47], [-32, 49.3], [-32, 52.6], [-32, 55.4], [-32, 58.4], [-32, 59.3]],
+  p4: [[-32, 59.3], [-32, 52.6], [-32, 48], [-27, 41], [-22, 40], [-15.4, 40], [-8, 32], [0, 16], [4, 10], [14, -2], [19.5, -6], [24.6, -6], [27.5, -10], [27.8, -17.4]],
+  p4in: [[27.8, -17.4], [31.5, -18.6], [34, -18.4], [34, -16.4], [34, -13], [33.75, -8.6]],
+};
+const pressE = async (page) => { await page.keyboard.press('KeyE'); await frames(page, 4); };
+const tele = (page, x, z, h) => G(page, ([x, z, h]) => window.__ltwe.teleport(x, z, h), [x, z, h]);
+/** click the n-th row's prev (0) / next (1) button in the puzzle panel */
+const rowBtn = (page, row, which) => page.click(`#pz-wheels .wheel-row:nth-child(${row + 1}) .wheel-btn:nth-of-type(${which + 1})`);
+
+if (want('puzzles')) {
+  console.log('\n== Four-puzzle adventure ==');
+  const { ctx, page } = await open();
+  await G(page, () => window.__ltwe.skipIntro());
+  await frames(page, 6);
+  let s = await state(page);
+  check('coins total 60-80', s.coinsTotal >= 60 && s.coinsTotal <= 80, `${s.coinsTotal} ${JSON.stringify(s.coinGroups)}`);
+  check('later trails hidden at first', s.coinsVisible === s.coinGroups.p1 + s.coinGroups.hidden, `visible ${s.coinsVisible}`);
+  // every coin sits just above walkable ground and not inside a wall
+  const bad = await G(page, () => {
+    const g = window.__ltwe; const out = [];
+    for (const c of g.adventure.coins) {
+      const ground = g.world.groundAt(c.x, c.z, c.y, 0).y;
+      if (c.y - ground < 0.6 || c.y - ground > 1.1 || g.world.solidAt(c.x, c.y, c.z, 0.05)) out.push(`${c.id}@${c.x.toFixed(1)},${c.z.toFixed(1)} h=${(c.y - ground).toFixed(2)}`);
+    }
+    return out;
+  });
+  check('all coins float just above open ground', bad.length === 0, bad.slice(0, 6).join(' '));
+  // routes are walkable (deterministic controller run, puzzle 4 stairwell checked later)
+  for (const k of ['p2', 'p3', 'p4']) {
+    const r = await G(page, (pts) => { const g = window.__ltwe; g.teleport(pts[0][0], pts[0][1]); return g.travel(pts.slice(1), true, 200); }, ROUTES[k]);
+    check(`route ${k} is walkable`, r.arrived, `${r1(r.seconds)} s, stopped at ${r1(r.x)},${r1(r.z)}`);
+  }
+
+  // ---- puzzle 1 (existing): solve and take the golden llama ----
+  await tele(page, 14, -37.2, Math.PI);
+  await pressE(page);
+  s = await state(page);
+  check('puzzle 1 panel opens with E', s.modal === 'puzzle');
+  for (const i of [0, 1, 2]) await G(page, (i) => window.__ltwe.adventure.turnWheel(i, 1), i);
+  await frames(page, 150);
+  await tele(page, 14, -48.6, Math.PI);
+  await pressE(page);
+  s = await state(page);
+  check('golden llama taken -> objective p2go', s.flags.treasure && s.objective === 'p2go' && s.artefacts.includes('golden-llama'), s.objective);
+  check('trail 2 coins revealed', s.coinsVisible >= s.coinGroups.p1 + s.coinGroups.hidden + s.coinGroups.p2 - s.coins.length, `visible ${s.coinsVisible}`);
+  await tele(page, 14, -36, Math.PI);
+  await frames(page, 6);
+  s = await state(page);
+  check('nav points to the Temple of the Three Windows', s.nav.shown && /Three Windows/.test(s.nav.label), s.nav.label);
+  check('beacon moved to the Three Windows', Math.abs(s.beaconAt.x + 25.2) < 0.5 && Math.abs(s.beaconAt.z - 32) < 0.5 && s.beacon, JSON.stringify(s.beaconAt));
+  await page.screenshot({ path: 'test-output/e-p2-trail.png' });
+
+  // ---- Killa at the Sacred Plaza ----
+  await tele(page, -24, 10, 0);
+  await frames(page, 10);
+  s = await state(page);
+  check('Killa relocated to the Sacred Plaza station', s.station === 2 && !s.relocating && Math.hypot(s.killa.x + 32.6, s.killa.z - 29.5) < 1, JSON.stringify(s.killa));
+  await tele(page, -30, 25, 0);
+  await frames(page, 90);
+  s = await state(page);
+  check('Killa starts the station conversation', s.stationTalk === 'p2' && s.modal === 'dialogue', `${s.stationTalk} ${s.node}`);
+  await page.screenshot({ path: 'test-output/e-p2-killa.png' });
+  await page.keyboard.press('Escape');
+  await frames(page, 5);
+  s = await state(page);
+  check('station conversation can be skipped and is remembered', s.modal === 'none' && s.heard.includes('p2'));
+
+  // ---- puzzle 2: clue stones and window stones ----
+  for (const [x, z] of [[-41.55, 32], [-33.5, 40.8], [-35.4, 24.2]]) {
+    await tele(page, x, z);
+    await frames(page, 3);
+    await pressE(page);
+  }
+  s = await state(page);
+  check('three clue stones read', s.clues.length === 3, s.clues.join(','));
+  await page.screenshot({ path: 'test-output/e-p2-clue.png' });
+  await tele(page, -27.2, 32, Math.PI / 2);
+  await pressE(page);
+  s = await state(page);
+  check('window puzzle opens', s.modal === 'puzzle' && s.quests.active === 'windows');
+  await frames(page, 40);
+  await page.screenshot({ path: 'test-output/e-p2-windows.png' });
+  await rowBtn(page, 0, 1); await rowBtn(page, 1, 1); await rowBtn(page, 2, 0);
+  await frames(page, 30);
+  s = await state(page);
+  check('window stones solved by observation (star, sun, moon)', s.puzzles.includes('mp-three-windows'), JSON.stringify(s.quests.windows));
+  await page.screenshot({ path: 'test-output/e-p2-solved.png' });
+  await frames(page, 200);
+  await tele(page, -28.6, 32, Math.PI / 2);
+  await frames(page, 3);
+  await pressE(page);
+  s = await state(page);
+  check('silver moon taken -> p3go', s.artefacts.includes('silver-moon') && s.objective === 'p3go', s.objective);
+
+  // ---- puzzle 3: Intihuatana shadow ----
+  await tele(page, -32, 47, 0);
+  await frames(page, 500);
+  s = await state(page);
+  if (s.stationTalk === 'p3') { await page.screenshot({ path: 'test-output/e-p3-killa.png' }); await page.keyboard.press('Escape'); await frames(page, 4); }
+  check('Killa explained the Intihuatana', (await state(page)).heard.includes('p3'));
+  await tele(page, -32, 59.3, 0);
+  await pressE(page);
+  s = await state(page);
+  check('Intihuatana puzzle opens', s.quests.active === 'inti');
+  await frames(page, 40);
+  // wrong order first: summer dusk (hour 7, season 2)
+  for (let i = 0; i < 3; i++) await rowBtn(page, 0, 1);
+  await rowBtn(page, 1, 1);
+  s = await state(page);
+  const status = await page.textContent('#pz-status');
+  check('out-of-order marker stays dark with an explanation', s.quests.lit === 0 && /dawn/.test(status), status);
+  await page.screenshot({ path: 'test-output/e-p3-shadow.png' });
+  // winter dawn (1, 0)
+  for (let i = 0; i < 6; i++) await rowBtn(page, 0, 0);
+  for (let i = 0; i < 2; i++) await rowBtn(page, 1, 0);
+  s = await state(page);
+  check('winter dawn lights the first stone', s.quests.lit === 1, `hour ${s.quests.hour} season ${s.quests.season}`);
+  // noon of the equal day (4, 1)
+  for (let i = 0; i < 3; i++) await rowBtn(page, 0, 1);
+  await rowBtn(page, 1, 1);
+  s = await state(page);
+  check('equinox noon lights the second stone', s.quests.lit === 2, `hour ${s.quests.hour} season ${s.quests.season}`);
+  for (let i = 0; i < 3; i++) await rowBtn(page, 0, 1);
+  await rowBtn(page, 1, 1);
+  s = await state(page);
+  check('summer dusk completes the Intihuatana', s.puzzles.includes('mp-intihuatana'));
+  await frames(page, 20);
+  await page.screenshot({ path: 'test-output/e-p3-solved.png' });
+  await frames(page, 220);
+  await tele(page, -32, 59.4, 0);
+  await frames(page, 3);
+  await pressE(page);
+  s = await state(page);
+  check('golden sun taken -> p4go', s.artefacts.includes('golden-sun') && s.objective === 'p4go', s.objective);
+
+  // ---- puzzle 4: niches, stairwell, chamber, finale ----
+  await tele(page, 27, -9, Math.PI);
+  await frames(page, 90);
+  s = await state(page);
+  if (s.stationTalk === 'p4') { await page.screenshot({ path: 'test-output/e-p4-killa.png' }); await page.keyboard.press('Escape'); await frames(page, 4); }
+  check('Killa explained the Condor', (await state(page)).heard.includes('p4'));
+  await tele(page, 27.8, -18, -Math.PI / 2);
+  await pressE(page);
+  s = await state(page);
+  check('niche puzzle opens', s.quests.active === 'niches');
+  for (let i = 0; i < 3; i++) await rowBtn(page, 0, 1);
+  for (let i = 0; i < 2; i++) await rowBtn(page, 2, 1);
+  await frames(page, 30);
+  await page.screenshot({ path: 'test-output/e-p4-niches.png' });
+  await rowBtn(page, 1, 1);
+  s = await state(page);
+  check('treasures in their niches open the condor', s.puzzles.includes('mp-condor') && s.objective === 'p4in', JSON.stringify(s.niches));
+  await frames(page, 220);
+  s = await state(page);
+  check('lid slid away', s.quests.lidOpen);
+  const down = await G(page, (pts) => { const g = window.__ltwe; g.teleport(pts[0][0], pts[0][1]); return g.travel(pts.slice(1), false, 120); }, ROUTES.p4in);
+  check('stairwell leads down into the chamber', down.arrived && (await G(page, () => window.__ltwe.player.pos.y)) < -5.5, `${r1(down.seconds)} s`);
+  await frames(page, 40); // already standing in the chamber (teleport would land on the roof)
+  s = await state(page);
+  check('condor chamber discovered', s.discovered.includes("The Condor's Hidden Chamber"));
+  await page.screenshot({ path: 'test-output/e-p4-chamber.png' });
+  await G(page, () => window.__ltwe.travel([[33.75, -7.6]], false, 20));
+  await frames(page, 3);
+  await pressE(page);
+  s = await state(page);
+  check('golden condor taken -> finale', s.artefacts.length === 4 && s.flags.complete && s.modal === 'cinematic', s.modal);
+  await frames(page, 140);
+  await page.screenshot({ path: 'test-output/e-finale.png' });
+  await page.click('#era-skip');
+  await frames(page, 10);
+  s = await state(page);
+  check('completion panel shows gold, coins and artefacts', s.modal === 'complete' && /Golden Condor/.test(await page.textContent('#complete-stats')));
+  await page.screenshot({ path: 'test-output/e-complete.png' });
+  await page.click('#complete-close');
+  await frames(page, 40);
+  s = await state(page);
+  check('free exploration after completion', s.modal === 'none' && s.objective === 'complete');
+  await G(page, () => window.__ltwe.adventure.toggleJournal());
+  await frames(page, 4);
+  const jt = await page.textContent('#journal-body');
+  check('journal shows adventure complete, 4/4 puzzles and artefacts', /Adventure complete/.test(jt) && /4 \/ 4 puzzles/.test(jt) && /Golden Condor/.test(jt));
+  await page.screenshot({ path: 'test-output/e-journal.png' });
+  await G(page, () => window.__ltwe.adventure.toggleJournal());
+  // persistence: reload and continue
+  await G(page, () => window.__ltwe.adventure.persist());
+  const before = await state(page);
+  await page.reload();
+  await page.waitForSelector('#start-btn:not([hidden])', { timeout: 180000 });
+  await page.click('#start-btn');
+  await frames(page, 10);
+  s = await state(page);
+  check('reload keeps all puzzles, artefacts and coins', s.puzzles.length === 4 && s.artefacts.length === 4 && s.coins.length === before.coins.length && s.flags.complete,
+    `coins ${s.coins.length}/${before.coins.length}`);
+  check('collected coins do not respawn after reload', s.coinsVisible === s.coinsTotal - s.coins.length);
+  await ctx.close();
+}
+
+if (want('saves')) {
+  console.log('\n== Milestone D save compatibility ==');
+  const dsave = {
+    v: 1, pos: { x: 14, y: 0.02, z: -45, heading: 0 }, checkpoint: 'chamber',
+    coins: Array.from({ length: 15 }, (_, i) => `mp-coin-${String(i + 1).padStart(2, '0')}`), gold: 200,
+    puzzles: ['mp-turning-stones'], discovered: ['The Carved Doorway', 'The Hidden Chamber'],
+    flags: { transformed: true, introDialogue: true, treasure: true }, objective: 'explore', savedAt: 1,
+  };
+  const { ctx, page } = await open({ save: dsave });
+  await frames(page, 10);
+  let s = await state(page);
+  check('D save continues towards puzzle 2', s.objective === 'p2go' && s.artefacts.includes('golden-llama'), s.objective);
+  check('D save keeps its 15 coins and 200 gold', s.coins.length === 15 && s.gold === 200);
+  check('Killa waits at the Sacred Plaza for a D save', s.station === 2);
+  check('trail 2 visible for a D save', s.coinsVisible >= s.coinGroups.p2);
+  await ctx.close();
+  // mid-milestone-E save: puzzle 2 solved but moon not taken
+  const e2 = { ...dsave, puzzles: ['mp-turning-stones', 'mp-three-windows'], artefacts: ['golden-llama'], clues: ['clue-star'], objective: 'p2', heard: ['p2'], niches: ['', '', ''], pos: null, checkpoint: 'windows' };
+  const b = await open({ save: e2 });
+  await frames(b.page, 10);
+  s = await state(b.page);
+  check('E save resumes at the windows checkpoint with the moon waiting', s.quests.moon && Math.hypot((await G(b.page, () => window.__ltwe.player.pos.x)) + 29.5, 0) < 1.5);
+  await b.ctx.close();
+}
+
+if (want('life')) {
+  console.log('\n== Wildlife and inhabitants ==');
+  const lsave = {
+    v: 1, pos: { x: -4, y: 0.6, z: 14, heading: 0 }, checkpoint: 'chamber', coins: [], gold: 0,
+    puzzles: ['mp-turning-stones'], discovered: [], flags: { transformed: true, introDialogue: true, treasure: true },
+    objective: 'p2go', artefacts: ['golden-llama'], heard: ['p2'], savedAt: 1,
+  };
+  const { ctx, page } = await open({ save: lsave });
+  await frames(page, 20);
+  let s = await state(page);
+  const llamas = s.animals.filter((a) => a.llama).length;
+  check('6-10 llamas and alpacas, both kinds', s.animals.length >= 6 && s.animals.length <= 10 && llamas > 0 && llamas < s.animals.length, `${llamas} llamas, ${s.animals.length - llamas} alpacas`);
+  check('condors in the sky', s.condors.length >= 3 && s.condors.every((c) => c.y > 20), `${s.condors.length}`);
+  check('20+ inhabitants with farmers, carriers, sitters', s.people.length >= 20 && ['farm', 'carry', 'sit', 'walk', 'chat', 'mason'].every((r) => s.people.some((p) => p.role === r)), `${s.people.length}`);
+  const start = s.animals.map((a) => [a.x, a.z, a.y]);
+  await frames(page, 900);
+  s = await state(page);
+  const moved = s.animals.filter((a, i) => Math.hypot(a.x - start[i][0], a.z - start[i][1]) > 0.5).length;
+  check('animals wander (grazing / walking / resting)', moved >= 1 && new Set(s.animals.map((a) => a.state)).size >= 2, `${moved} moved, states ${[...new Set(s.animals.map((a) => a.state))]}`);
+  check('animals stay on their ground level', s.animals.every((a, i) => Math.abs(a.y - start[i][2]) < 0.4));
+  // explorer walks up to a plaza animal: it looks / steps away
+  const near = s.animals.find((a) => Math.abs(a.x) < 15 && a.z > 18 && a.z < 44);
+  if (near) {
+    await tele(page, near.x - 3.5, near.z, Math.PI / 2);
+    await frames(page, 20);
+    await page.screenshot({ path: 'test-output/e-llamas.png' });
+    await G(page, (p) => window.__ltwe.travel([[p.x - 1, p.z]], false, 6), near);
+    await frames(page, 120);
+    s = await state(page);
+    const after = s.animals.find((a) => Math.abs(a.x - near.x) < 6 && Math.abs(a.z - near.z) < 6);
+    check('a llama/alpaca reacts to the explorer', after && (Math.hypot(after.x - near.x, after.z - near.z) > 0.8 || after.state === 'walk'), after && after.state);
+  } else check('a plaza animal exists', false);
+  // guardhouse herd and farmers on the terraces
+  await tele(page, -6, -104, Math.PI);
+  await frames(page, 40);
+  await page.screenshot({ path: 'test-output/e-guardhouse-herd.png' });
+  await tele(page, 2, -60, Math.PI);
+  await G(page, () => { const c = window.__ltwe.camera.cam; c.beta = 1.15; c.radius = 14; });
+  await frames(page, 40);
+  await page.screenshot({ path: 'test-output/e-farmers.png' });
+  await tele(page, 26, -2, 0.4);
+  await frames(page, 40);
+  await page.screenshot({ path: 'test-output/e-inhabitants.png' });
+  // look up at the condors
+  const c0 = s.condors[0];
+  await G(page, (c) => { const g = window.__ltwe; g.teleport(c.x + 30, c.z + 30); const cam = g.camera.cam; cam.beta = 2.2; cam.radius = 6; }, c0);
+  await frames(page, 8);
+  await page.screenshot({ path: 'test-output/e-condors.png' });
+  await ctx.close();
 }
 
 // ---------------------------------------------------------------------------------------------

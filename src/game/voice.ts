@@ -1,9 +1,21 @@
 // Spoken dialogue playback.
 //
-// Uses the browser's built-in speech synthesis (Web Speech API) - free and offline-capable, but
-// the voice quality depends on the device: it is NOT equivalent to recorded voice acting.
-// Each line may carry an optional `clip` URL; when present a recorded audio file is played
-// instead, so professionally recorded lines can be dropped in later without changing callers.
+// Milestone E: Killa's lines are pre-generated during development with a local neural TTS model
+// (Kokoro-82M, see scripts/generate-voice.py) and bundled as MP3 files in public/voice/, looked up
+// by a hash of the line's text. The phone only plays audio files: nothing is synthesised on the
+// device and no cloud service is used. If a clip is missing or cannot be decoded, the browser's
+// built-in speech synthesis (Web Speech API) is used as a fallback.
+
+import MANIFEST from './voice-manifest.json';
+import { voiceHash } from './voiceHash';
+
+const CLIPS = MANIFEST as Record<string, number>;
+const CLIP_BASE = `${import.meta.env.BASE_URL}voice/`;
+/** URL of the bundled clip for a line, if one exists. */
+export function clipFor(text: string): string | null {
+  const h = voiceHash(text);
+  return CLIPS[h] !== undefined ? `${CLIP_BASE}${h}.mp3` : null;
+}
 
 export interface SpokenLine {
   text: string;
@@ -32,6 +44,15 @@ function scoreVoice(v: SpeechSynthesisVoice): number {
 
 export class DialogueVoice {
   readonly supported: boolean;
+  /** recorded (pre-generated) clips are available */
+  readonly recorded = Object.keys(CLIPS).length > 0;
+  /** playback volume 0..1 */
+  volume = 1;
+  /** called with true while a line is audible (to duck the ambience) */
+  onSpeaking: ((on: boolean) => void) | null = null;
+  /** what is currently used: 'clip' or 'synth' (tests / settings text) */
+  lastMode: 'clip' | 'synth' | '' = '';
+  private el: HTMLAudioElement | null = null;
   enabled = true;
   status: VoiceStatus = 'idle';
   /** called whenever `status` changes */
@@ -46,8 +67,9 @@ export class DialogueVoice {
 
   constructor() {
     const w = window as unknown as { speechSynthesis?: SpeechSynthesis; SpeechSynthesisUtterance?: unknown };
-    this.supported = !!w.speechSynthesis && typeof w.SpeechSynthesisUtterance === 'function';
-    if (this.supported) {
+    const synth = !!w.speechSynthesis && typeof w.SpeechSynthesisUtterance === 'function';
+    this.supported = synth || this.recorded;
+    if (synth) {
       this.synth = w.speechSynthesis!;
       this.pickVoice();
       try { this.synth.addEventListener('voiceschanged', () => this.pickVoice()); } catch { /* old API */ }
@@ -76,6 +98,7 @@ export class DialogueVoice {
   private setStatus(s: VoiceStatus) {
     if (this.status === s) return;
     this.status = s;
+    this.onSpeaking?.(s === 'speaking');
     this.onStatus?.(s);
   }
 
@@ -84,6 +107,16 @@ export class DialogueVoice {
    * permitted by the browser's autoplay policy.
    */
   unlock() {
+    // one reusable audio element, started inside the tap (mobile autoplay rules)
+    if (this.recorded && !this.el) {
+      const el = new Audio();
+      el.preload = 'auto';
+      this.el = el;
+      const first = Object.keys(CLIPS)[0];
+      el.muted = true;
+      el.src = `${CLIP_BASE}${first}.mp3`;
+      el.play().then(() => { el.pause(); el.muted = false; }).catch(() => { el.muted = false; });
+    }
     if (!this.synth) return;
     try {
       const u = new SpeechSynthesisUtterance(' ');
@@ -100,8 +133,14 @@ export class DialogueVoice {
     this.stop();
     this.current = { line, onEnd };
     if (!this.enabled || this.status === 'blocked') return false;
-    if (line.clip) return this.playClip(line, onEnd);
+    const clip = line.clip ?? clipFor(line.text);
+    if (clip) return this.playClip(clip, line, onEnd);
+    return this.speakSynth(line, onEnd);
+  }
+
+  private speakSynth(line: SpokenLine, onEnd: () => void): boolean {
     if (!this.synth) return false;
+    this.lastMode = 'synth';
     const token = ++this.token;
     const synth = this.synth;
     let started = false;
@@ -118,7 +157,7 @@ export class DialogueVoice {
     if (this.voice) { u.voice = this.voice; u.lang = this.voice.lang; } else u.lang = 'en-GB';
     u.rate = 0.95;
     u.pitch = 1.08;
-    u.volume = 1;
+    u.volume = this.volume;
     u.onstart = () => {
       if (token !== this.token) return;
       started = true;
@@ -158,14 +197,42 @@ export class DialogueVoice {
     return token === this.token && (this.status as VoiceStatus) !== 'blocked';
   }
 
-  private playClip(line: SpokenLine, onEnd: () => void): boolean {
+  private playClip(url: string, line: SpokenLine, onEnd: () => void): boolean {
     const token = ++this.token;
-    const a = new Audio(line.clip);
+    this.lastMode = 'clip';
+    if (!this.el) { this.el = new Audio(); this.el.preload = 'auto'; }
+    const a = this.el;
     this.audio = a;
-    a.onended = () => { if (token === this.token) { this.setStatus('idle'); this.current = null; onEnd(); } };
+    let done = false;
+    const finish = () => {
+      if (token !== this.token || done) return;
+      done = true;
+      this.clearTimers();
+      this.setStatus('idle');
+      this.current = null;
+      onEnd();
+    };
+    a.onended = finish;
+    // a missing or undecodable clip falls back to the browser's speech synthesis
+    a.onerror = () => {
+      if (token !== this.token) return;
+      this.clearTimers();
+      if (!this.speakSynth(line, onEnd)) this.setStatus('blocked');
+    };
+    a.volume = this.volume;
+    a.muted = false;
+    a.src = url;
+    try { a.currentTime = 0; } catch { /* not loaded yet */ }
     a.play().then(() => { if (token === this.token) this.setStatus('speaking'); })
-      .catch(() => { if (token === this.token) this.setStatus('blocked'); });
+      .catch((e: Error) => {
+        if (token !== this.token) return;
+        if (e && e.name === 'NotAllowedError') { this.clearTimers(); this.setStatus('blocked'); }
+        else a.onerror?.(new Event('error'));
+      });
     this.setStatus('speaking');
+    // watchdog: if 'ended' never arrives, continue after the clip's length
+    const dur = CLIPS[url.slice(url.lastIndexOf('/') + 1, -4)] ?? 10;
+    this.timers.push(window.setTimeout(finish, (dur + 4) * 1000));
     return true;
   }
 
@@ -186,7 +253,7 @@ export class DialogueVoice {
       try { this.synth.cancel(); } catch { /* ignore */ }
       this.cancelledAt = performance.now();
     }
-    if (this.audio) { this.audio.pause(); this.audio = null; }
+    if (this.audio) { this.audio.onended = null; this.audio.onerror = null; this.audio.pause(); this.audio = null; }
     this.current = null;
     if (this.status !== 'blocked') this.setStatus('idle');
   }

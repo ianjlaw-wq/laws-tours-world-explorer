@@ -491,3 +491,28 @@ body.talking #objective, body.talking #location-banner { visibility: hidden; }
 /* the objective arrow takes the top-centre slot: banner and toasts move down beneath it */
 body.nav-on #location-banner { top: max(58px, calc(env(safe-area-inset-top) + 48px)); }
 body.nav-on #toasts { top: max(102px, calc(env(safe-area-inset-top) + 92px)); }
+
+/* ---------- Milestone E: puzzle values, completion, journal ---------- */
+.wheel-row .val { min-width: 92px; text-align: center; font-weight: bold; color: var(--gold); font-size: 14px; }
+.toast.clue { border-color: #c9b98f; }
+#complete {
+  position: fixed; inset: 0; z-index: 35; display: flex; align-items: center; justify-content: center;
+  background: radial-gradient(ellipse at center, rgba(20, 28, 22, 0.55), rgba(10, 14, 11, 0.8));
+}
+.complete-box {
+  width: min(440px, 92vw); max-height: 92vh; overflow-y: auto; padding: 18px 22px 16px; border-radius: 14px;
+  background: rgba(28, 40, 30, 0.94); border: 2px solid var(--gold); color: #f4ecd8; text-align: center;
+  font-family: Georgia, serif; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+}
+.complete-kicker { letter-spacing: 0.25em; text-transform: uppercase; font-size: 12px; opacity: 0.8; }
+.complete-box h2 { color: var(--gold); margin: 2px 0 10px; font-size: 26px; }
+#complete-stats .stat { display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid rgba(244, 236, 216, 0.15); font-size: 15px; }
+#complete-stats .artefacts { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin: 12px 0 6px; }
+#complete-stats .artefact { padding: 4px 10px; border-radius: 14px; border: 1px solid rgba(244, 236, 216, 0.3); opacity: 0.5; font-size: 13px; }
+#complete-stats .artefact.got { opacity: 1; border-color: var(--gold); color: var(--gold); }
+#complete-stats .legend { font-size: 12px; opacity: 0.85; }
+#complete-close { margin-top: 10px; }
+@media (max-height: 430px) { .complete-box { padding: 10px 16px; } .complete-box h2 { font-size: 21px; margin-bottom: 4px; } #complete-stats .stat { font-size: 13px; } }
+#journal-body section.done { border: 1px solid var(--gold); border-radius: 8px; padding: 6px 10px; background: rgba(227, 179, 74, 0.12); }
+
+.set-row input[type=range] { width: 140px; accent-color: var(--gold); height: 28px; }

@@ -1,9 +1,14 @@
 // Stylised Andean-inspired symbols drawn with Canvas 2D. Used for the stone wheels (3D texture)
 // and the touchscreen puzzle panel, so both always match.
 
-export type Glyph = 'condor' | 'puma' | 'serpent' | 'sun';
+export type Glyph = 'condor' | 'puma' | 'serpent' | 'sun' | 'moon' | 'star' | 'lightning' | 'llama';
+/** the four symbols of the Turning Stones (order = wheel positions) */
 export const GLYPHS: Glyph[] = ['condor', 'puma', 'serpent', 'sun'];
-export const GLYPH_NAMES: Record<Glyph, string> = { condor: 'Condor', puma: 'Puma', serpent: 'Serpent', sun: 'Sun' };
+/** the four symbols of the window stones (Temple of the Three Windows) */
+export const WINDOW_GLYPHS: Glyph[] = ['star', 'sun', 'moon', 'lightning'];
+export const GLYPH_NAMES: Record<Glyph, string> = {
+  condor: 'Condor', puma: 'Puma', serpent: 'Serpent', sun: 'Sun', moon: 'Moon', star: 'Morning star', lightning: 'Lightning', llama: 'Llama',
+};
 
 /** Draw a glyph centred at (cx, cy), fitting in a box of `size`. */
 export function drawGlyph(g: CanvasRenderingContext2D, kind: Glyph, cx: number, cy: number, size: number, color: string) {
@@ -18,6 +23,59 @@ export function drawGlyph(g: CanvasRenderingContext2D, kind: Glyph, cx: number, 
   g.lineWidth = 7;
   g.beginPath();
   switch (kind) {
+    case 'moon': {
+      // crescent
+      g.arc(0, 0, 40, Math.PI * 0.25, Math.PI * 1.75, false);
+      g.arc(16, 0, 32, Math.PI * 1.62, Math.PI * 0.38, true);
+      g.closePath();
+      g.fill();
+      break;
+    }
+    case 'star': {
+      // eight-pointed star (Chaska, the morning star)
+      for (let i = 0; i < 16; i++) {
+        const a = (i * Math.PI) / 8 - Math.PI / 2;
+        const r = i % 2 === 0 ? 46 : 17;
+        if (i === 0) g.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+        else g.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+      }
+      g.closePath();
+      g.fill();
+      break;
+    }
+    case 'lightning': {
+      g.moveTo(8, -48);
+      g.lineTo(-22, 4);
+      g.lineTo(-2, 4);
+      g.lineTo(-12, 48);
+      g.lineTo(24, -10);
+      g.lineTo(4, -10);
+      g.lineTo(18, -48);
+      g.closePath();
+      g.fill();
+      break;
+    }
+    case 'llama': {
+      // side view, facing right: body, neck, head, ears, legs, tail
+      g.ellipse(-6, 6, 28, 13, 0, 0, Math.PI * 2);
+      g.fill();
+      g.beginPath();
+      g.moveTo(12, 0); g.lineTo(24, -34); g.lineTo(32, -34); g.lineTo(24, 6); g.closePath();
+      g.fill();
+      g.beginPath();
+      g.ellipse(32, -36, 11, 6, 0.15, 0, Math.PI * 2);
+      g.fill();
+      g.beginPath();
+      g.moveTo(24, -40); g.lineTo(23, -52); g.lineTo(28, -41);
+      g.moveTo(28, -41); g.lineTo(29, -52); g.lineTo(32, -41);
+      g.fill();
+      g.lineWidth = 6;
+      g.beginPath();
+      for (const lx of [-26, -18, 6, 14]) { g.moveTo(lx, 14); g.lineTo(lx, 44); }
+      g.moveTo(-33, 0); g.lineTo(-40, 8);
+      g.stroke();
+      break;
+    }
     case 'sun': {
       g.arc(0, 0, 18, 0, Math.PI * 2);
       g.fill();

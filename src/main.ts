@@ -79,14 +79,15 @@ async function boot() {
     env.shadows.addShadowCaster(site.era.roofs, false);
   }
 
+  let listenTimer = 0;
   const input = new Input(canvas);
   const audio = new Ambience();
-  explorer.onFootstep = (s) => audio.footstep(s);
+  explorer.onFootstep = (s) => audio.footstep(s, world.groundAt(player.pos.x, player.pos.z, player.pos.y + 0.3, 0.3).structure);
   if (input.isTouch) document.body.classList.add('touch');
   input.onRunToggle = (on) => { if (!input.isTouch) adventure.toast(on ? 'Running (R to walk)' : 'Walking (R to run)'); };
 
   // Milestone C adventure: restores the local save (position, coins, puzzle, journal, era).
-  const adventure = new Adventure({ scene, world, site, env, player, camera, input, audio, explorerRoot: explorer.root });
+  const adventure = new Adventure({ scene, world, site, env, player, camera, input, audio, explorerRoot: explorer.root, isTouch: input.isTouch });
   const spawn = adventure.spawn();
   if (spawn) {
     player.pos.set(spawn.x, spawn.y, spawn.z);
@@ -239,6 +240,15 @@ async function boot() {
     env.follow(adventure.shadowFocus ?? player.pos);
     animateClouds(site.clouds, time);
     audio.update(dt);
+    listenTimer -= dt;
+    if (listenTimer <= 0) {
+      listenTimer = 0.25;
+      const p = player.pos;
+      // the ridge is roughly centred on the plaza; the river is audible near its edges
+      const edge = Math.max(0, Math.min(1, (Math.hypot(p.x * 1.4, (p.z + 25) * 0.8) - 45) / 40));
+      const indoor = (Math.hypot(p.x - 33.75, p.z + 10) < 5 && p.y < -3) || ZONES.some((zn) => zn.name === 'The Hidden Chamber' && zn.maxY !== undefined && p.y < zn.maxY && Math.hypot(p.x - zn.x, p.z - zn.z) < zn.r);
+      audio.setListener(p.x, p.y, p.z, camera.yaw, edge, indoor);
+    }
 
     // Location banner
     zoneCheck -= dt;
@@ -246,6 +256,7 @@ async function boot() {
       zoneCheck = 0.4;
       let name = '';
       for (const zn of ZONES) {
+        if (zn.maxY !== undefined && player.pos.y > zn.maxY) continue;
         if (Math.hypot(player.pos.x - zn.x, player.pos.z - zn.z) < zn.r) { name = zn.name; break; }
       }
       if (name && name !== currentZone) { showBanner(name); adventure.discover(name); }
@@ -311,6 +322,8 @@ async function boot() {
   // Small hook for automated smoke tests (read-only state + virtual joystick).
   (window as unknown as Record<string, unknown>).__ltwe = {
     player,
+    ground: (x: number, z: number, y: number) => world.groundAt(x, z, y, 0.6),
+    solid: (x: number, y: number, z: number) => world.solidAt(x, y, z, 0.3),
     camera,
     input,
     world,

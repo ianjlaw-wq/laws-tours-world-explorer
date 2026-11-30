@@ -15,9 +15,22 @@ export interface SaveData {
     transformed: boolean;
     introDialogue: boolean;
     treasure: boolean;
+    /** Milestone E: all four puzzles done and the final treasure taken */
+    complete: boolean;
   };
   objective: string;
   savedAt: number;
+  // ---- Milestone E (absent in older saves; filled in by loadSave) ----
+  /** artefacts collected (ids from story ARTEFACTS) */
+  artefacts: string[];
+  /** clue stones read */
+  clues: string[];
+  /** niche contents at the Temple of the Condor (artefact id or '') */
+  niches: string[];
+  /** Killa conversations already heard (dialogue progress) */
+  heard: string[];
+  /** seconds of play (for the completion summary) */
+  playSeconds: number;
 }
 
 export function freshSave(): SaveData {
@@ -29,9 +42,14 @@ export function freshSave(): SaveData {
     gold: 0,
     puzzles: [],
     discovered: [],
-    flags: { transformed: false, introDialogue: false, treasure: false },
+    flags: { transformed: false, introDialogue: false, treasure: false, complete: false },
     objective: 'walk',
     savedAt: 0,
+    artefacts: [],
+    clues: [],
+    niches: ['', '', ''],
+    heard: [],
+    playSeconds: 0,
   };
 }
 
@@ -42,18 +60,35 @@ export function loadSave(): SaveData | null {
     const d = JSON.parse(raw) as Partial<SaveData>;
     if (d.v !== 1) return null;
     const base = freshSave();
-    return {
+    const strs = (a: unknown) => (Array.isArray(a) ? a.filter((c) => typeof c === 'string') as string[] : []);
+    const out = {
       ...base,
       ...d,
       flags: { ...base.flags, ...(d.flags ?? {}) },
-      coins: Array.isArray(d.coins) ? d.coins.filter((c) => typeof c === 'string') : [],
-      puzzles: Array.isArray(d.puzzles) ? d.puzzles : [],
-      discovered: Array.isArray(d.discovered) ? d.discovered : [],
+      coins: strs(d.coins),
+      puzzles: strs(d.puzzles),
+      discovered: strs(d.discovered),
       gold: Number.isFinite(d.gold) ? (d.gold as number) : 0,
+      artefacts: strs(d.artefacts),
+      clues: strs(d.clues),
+      niches: Array.isArray(d.niches) && d.niches.length === 3 ? strs(d.niches) : ['', '', ''],
+      heard: strs(d.heard),
+      playSeconds: Number.isFinite(d.playSeconds) ? (d.playSeconds as number) : 0,
     } as SaveData;
+    migrate(out);
+    return out;
   } catch {
     return null;
   }
+}
+
+/**
+ * Older saves (Milestones C/D) end with the golden llama and objective 'explore'. Milestone E adds
+ * three more puzzles: such a player continues straight towards the second puzzle.
+ */
+function migrate(d: SaveData) {
+  if (d.flags.treasure && !d.artefacts.includes('golden-llama')) d.artefacts.unshift('golden-llama');
+  if (d.objective === 'explore' && d.flags.treasure && !d.flags.complete) d.objective = 'p2go';
 }
 
 export function writeSave(d: SaveData): boolean {

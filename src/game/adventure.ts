@@ -26,12 +26,18 @@ import type { SiteResult } from '../world/site';
 import { COURSE_H } from '../world/site';
 import type { Box, CollisionWorld } from '../world/colliders';
 import { Villagers } from '../world/villagers';
+import { Condors, Herds } from '../world/fauna';
 import { AG, AG_Z_END, CHAMBER, MECHANISM, PLAYER_START, SUN_GATE, TRAIL, VILLAGER_HOME, ZONES } from '../world/layout';
 import { cloudTexture } from '../world/textures';
 import { SaveData, clearSave, freshSave, loadSave, writeSave } from './save';
 import {
-  AFTER_DIALOGUE, CHECKPOINTS, DialogueNode, GENERAL_NOTES, LANDMARK_NOTES, MEET_DIALOGUE, MEET_LATE_DIALOGUE, Note, OBJECTIVES, REPEAT_DIALOGUE,
+  ARTEFACTS, ARTEFACT_ORDER, CHECKPOINTS, DialogueNode, END_DIALOGUE, GENERAL_NOTES, LANDMARK_NOTES, MEET_DIALOGUE, MEET_LATE_DIALOGUE, Note,
+  OBJECTIVES, P2_DIALOGUE, P3_DIALOGUE, P4_DIALOGUE, PUZZLES, REPEAT_DIALOGUE, STAGE_HINTS, STAGE_OF, STAGE_REPEAT, WINDOW_CLUES,
 } from './story';
+import { CoinGroup, ROUTE_P2, ROUTE_P3, ROUTE_P4, ROUTE_P4IN, coinLayout, routeXZ } from './coins';
+import { makeLlama } from './artefacts';
+import { P2_ID, P3_ID, Quests } from './quests';
+import { CONDOR, INTI, WIN } from '../world/layout';
 import { GLYPHS, GLYPH_NAMES, drawGlyph, glyphCanvas, paintGlyphCanvas } from './glyphs';
 import { DialogueVoice } from './voice';
 import { Prefs, loadPrefs, savePrefs } from './prefs';
@@ -83,8 +89,37 @@ const ROUTE: P2[] = [
 ];
 const TRAIL_LINE = new Polyline(TRAIL.map((p) => [p.x, p.z] as P2));
 
-type Modal = 'none' | 'cinematic' | 'dialogue' | 'puzzle' | 'journal' | 'settings';
-interface Interaction { label: string; text: string; act: () => void }
+type Modal = 'none' | 'cinematic' | 'dialogue' | 'puzzle' | 'journal' | 'settings' | 'complete';
+export interface Interaction { label: string; text: string; act: () => void }
+
+/** Killa waits ahead of the explorer at each new puzzle (Milestone E). */
+interface Station { key: string; x: number; z: number; face: [number, number]; tree: Record<string, DialogueNode> }
+const STATIONS: Record<number, Station> = {
+  2: { key: 'p2', x: -32.6, z: 29.5, face: [1, 0.3], tree: P2_DIALOGUE },
+  3: { key: 'p3', x: -29.6, z: 47.6, face: [-0.5, -1], tree: P3_DIALOGUE },
+  4: { key: 'p4', x: 29.2, z: -13.2, face: [-0.3, -1], tree: P4_DIALOGUE },
+  5: { key: 'end', x: 31.4, z: -19.8, face: [1, 0.6], tree: END_DIALOGUE },
+};
+/** Objective routes, names and beacon spots after the first puzzle. */
+const STAGE_NAV: Record<string, { route: Polyline; name: string; beacon: { x: number; z: number; y: number } }> = (() => {
+  const r2 = new Polyline(routeXZ(ROUTE_P2));
+  const r3 = new Polyline(routeXZ(ROUTE_P3));
+  const r4 = new Polyline(routeXZ(ROUTE_P4));
+  const r4in = new Polyline(routeXZ(ROUTE_P4IN));
+  const win = { x: WIN.wx - 1.6, z: 32, y: 4 };
+  const inti = { x: INTI.x, z: INTI.z, y: INTI.top + 1.6 };
+  const niche = { x: CONDOR.niche.x + 1.2, z: -18, y: -2 + 0.6 };
+  const well = { x: CONDOR.well.x, z: -15, y: -2 };
+  return {
+    p2go: { route: r2, name: 'Temple of the Three Windows', beacon: win },
+    p2: { route: r2, name: 'Temple of the Three Windows', beacon: win },
+    p3go: { route: r3, name: 'Intihuatana', beacon: inti },
+    p3: { route: r3, name: 'Intihuatana', beacon: inti },
+    p4go: { route: r4, name: 'Temple of the Condor', beacon: niche },
+    p4: { route: r4, name: 'Temple of the Condor', beacon: niche },
+    p4in: { route: r4in, name: 'Hidden stairway', beacon: well },
+  };
+})();
 
 export interface AdventureDeps {
   scene: Scene;
@@ -97,6 +132,8 @@ export interface AdventureDeps {
   audio: Ambience;
   /** the player's character model (hidden while examining the mechanism) */
   explorerRoot: TransformNode;
+  /** touch device: slightly fewer distant birds */
+  isTouch?: boolean;
 }
 
 export class Adventure {
@@ -106,13 +143,17 @@ export class Adventure {
   modal: Modal = 'none';
   readonly voice = new DialogueVoice();
   readonly prefs: Prefs = loadPrefs();
-  private d: AdventureDeps;
+  readonly d: AdventureDeps;
+  /** puzzles 2-4 and the finale */
+  readonly quests: Quests;
   private eraK = 0;
   private base: { sunDiff: Color3; sunInt: number; hemiInt: number; hemiDiff: Color3; fog: Color3; fogDen: number; exposure: number; contrast: number };
   private hemi: HemisphericLight | null;
   private smoke: ParticleSystem;
   private sparkle: ParticleSystem;
-  private villagers: Villagers;
+  readonly villagers: Villagers;
+  readonly herds: Herds;
+  readonly condors: Condors;
   // ---- cinematic ----
   private cine = -1;
   private cineReplay = false;
@@ -140,7 +181,7 @@ export class Adventure {
   private relocateToGuardhouse = false;
   private started = false;
   // ---- coins ----
-  readonly coins: Array<{ id: string; x: number; y: number; z: number; taken: boolean; anim: number }> = [];
+  readonly coins: Array<{ id: string; x: number; y: number; z: number; taken: boolean; anim: number; group: CoinGroup }> = [];
   private coinMesh: Mesh;
   private coinMatrices: Float32Array;
   // ---- puzzle & doorway ----
@@ -159,7 +200,12 @@ export class Adventure {
   private flames: Mesh[] = [];
   private banners: Mesh[] = [];
   private navWasOn = false;
-  readonly nav = new NavIndicator(new Polyline(ROUTE), 'Carved doorway');
+  private route1 = new Polyline(ROUTE);
+  readonly nav = new NavIndicator(this.route1, 'Carved doorway');
+  /** Killa's current station (stage number) and pending relocation */
+  private station = 0;
+  private relocate: { x: number; z: number; heading: number } | null = null;
+  private stationTalk: Station | null = null;
   // ---- ui ----
   private interaction: Interaction | null = null;
   private saveTimer = 0;
@@ -193,6 +239,8 @@ export class Adventure {
     this.smoke = this.buildSmoke();
     this.sparkle = this.buildSparkle();
     this.villagers = new Villagers(scene, d.world);
+    this.herds = new Herds(scene, d.world);
+    this.condors = new Condors(scene, d.isTouch ? 4 : 5);
 
     // ---- Killa ----
     this.killa = new Explorer(scene, { villager: true, name: 'killa' });
@@ -212,6 +260,8 @@ export class Adventure {
     const deco = this.buildDoorway();
     this.beacon = deco.beacon;
     this.marker = deco.marker;
+    this.quests = new Quests(this);
+    this.quests.onFinaleStart = () => this.condors.gather(30, -2, -14, 24);
 
     // the era layers are animated by the transformation
     d.site.rubble.unfreezeWorldMatrix();
@@ -221,9 +271,17 @@ export class Adventure {
     this.applyEra(this.save.flags.transformed ? 1 : 0);
     if (this.save.puzzles.includes(PUZZLE_ID)) this.setSolvedInstant();
     if (this.save.flags.treasure) this.relic.setEnabled(false);
+    // Killa waits at the station of the current stage (after the first puzzle)
+    const st = STATIONS[STAGE_OF[this.save.objective] ?? 1];
+    if (st && this.save.flags.introDialogue) this.moveKillaToStation(STAGE_OF[this.save.objective], true);
 
     this.voice.enabled = this.prefs.voice;
+    this.voice.volume = this.prefs.voiceVol;
+    this.voice.onSpeaking = (on) => this.d.audio.duck(on);
     this.d.audio.setMuted(!this.prefs.sound);
+    this.d.audio.setAmbienceVolume(this.prefs.ambVol);
+    this.herds.onCall = (x, y, z, llama) => this.d.audio.animalCall(x, y, z, llama);
+    this.villagers.onTap = (x, y, z) => this.d.audio.tap(x, y, z);
     this.voice.onStatus = () => this.refreshVoiceUi();
     this.wireUi();
     this.refreshPrefsUi();
@@ -294,13 +352,23 @@ export class Adventure {
     this.updateCoins(dt, time);
     this.updateMechanism(dt, time);
     this.updateDoorway(time);
-    this.villagers.update(dt, time);
+    this.quests.update(dt, time);
+    const cp = this.d.camera.cam.position;
+    this.villagers.update(dt, time, player.pos.x, player.pos.z, cp.x, cp.z);
+    this.herds.update(dt, time, player.pos.x, player.pos.y, player.pos.z, cp.x, cp.z);
+    this.condors.update(dt, time, player.pos.x, player.pos.y, player.pos.z);
     this.updateDialogueTimer(dt);
 
     // first meeting: Killa notices the explorer
     if (!this.save.flags.introDialogue && this.meeting === 'none' && this.modal === 'none' && this.killa.root.isEnabled()) {
       const d = Math.hypot(player.pos.x - this.killaPos.x, player.pos.z - this.killaPos.z);
       if (d < 5.5 || this.passedKilla()) this.beginMeeting();
+    }
+    // later stations: she greets the explorer and explains the next puzzle
+    const stn = STATIONS[this.station];
+    if (stn && !this.relocate && !this.save.heard.includes(stn.key) && this.meeting === 'none' && this.modal === 'none' && this.killa.root.isEnabled()) {
+      const d = Math.hypot(player.pos.x - this.killaPos.x, player.pos.z - this.killaPos.z);
+      if (d < 6.5 && Math.abs(player.pos.y - this.killaPos.y) < 2.5) this.beginStationTalk(stn);
     }
 
     // the doorway is discovered on approach (also handled by the zone banner)
@@ -312,15 +380,16 @@ export class Adventure {
     if (navOn) this.nav.update(player.pos.x, player.pos.z, this.d.camera.yaw);
     else this.nav.hide();
     if (navOn !== this.navWasOn) { this.navWasOn = navOn; document.body.classList.toggle('nav-on', navOn); }
-    const s = this.save;
-    this.setObjectiveMarkers(s.flags.introDialogue && s.flags.transformed && !s.puzzles.includes(PUZZLE_ID) && this.cine < 0);
+    this.setObjectiveMarkers(this.markersWanted() && this.cine < 0);
 
     // interactions
     const act = input.consumeKey('KeyE') || input.consumeKey('Action');
+    void act;
     if (input.consumeKey('KeyJ')) this.toggleJournal();
     this.interaction = this.modal === 'none' ? this.findInteraction() : null;
     this.showPrompt(this.interaction);
     if (act && this.interaction) this.interaction.act();
+    this.updateStationRelocation(dt);
 
     // autosave
     this.saveTimer += dt;
@@ -346,8 +415,7 @@ export class Adventure {
     } else {
       this.applyEra(this.save.flags.transformed ? 1 : 0);
       this.coinMesh.setEnabled(this.eraK >= 1);
-      const s = this.save;
-      const markers = s.flags.introDialogue && s.flags.transformed && !s.puzzles.includes(PUZZLE_ID);
+      const markers = this.markersWanted();
       this.beacon.setEnabled(markers);
       this.marker.setEnabled(markers);
     }
@@ -355,7 +423,35 @@ export class Adventure {
 
   private navActive() {
     const s = this.save;
-    return this.modal === 'none' && s.flags.introDialogue && s.flags.transformed && !s.puzzles.includes(PUZZLE_ID);
+    if (this.modal !== 'none' || !s.flags.introDialogue || !s.flags.transformed) return false;
+    if (!s.puzzles.includes(PUZZLE_ID)) {
+      this.nav.firstRoute = true;
+      this.nav.setRoute(this.route1, 'Carved doorway');
+      return true;
+    }
+    const sn = STAGE_NAV[s.objective];
+    if (!sn) return false;
+    this.nav.firstRoute = false;
+    this.nav.setRoute(sn.route, sn.name);
+    return true;
+  }
+
+  /** Beacon + floating marker over the current goal (like the first puzzle's doorway). */
+  private markersWanted() {
+    const s = this.save;
+    if (!s.flags.introDialogue || !s.flags.transformed) return false;
+    if (!s.puzzles.includes(PUZZLE_ID)) { this.placeMarkers(MECHANISM.x, MECHANISM.z - 2.3, 2.6, 3.4); return true; }
+    const sn = STAGE_NAV[s.objective];
+    if (!sn) return false;
+    this.placeMarkers(sn.beacon.x, sn.beacon.z, sn.beacon.y, sn.beacon.y + 3.2);
+    return true;
+  }
+  private markerBaseY = 3.4;
+  private placeMarkers(x: number, z: number, groundY: number, markerY: number) {
+    if (this.beacon.position.x === x && this.beacon.position.z === z) return;
+    this.beacon.position.set(x, groundY + 17, z);
+    this.marker.position.set(x, markerY, z);
+    this.markerBaseY = markerY;
   }
 
   // =====================================================================
@@ -570,6 +666,7 @@ export class Adventure {
       this.smoke.reset();
     }
     this.villagers.setPresence(win(0.66, 0.95));
+    this.herds.setPresence(win(0.7, 0.98));
     audio.era = k >= 0.5;
     // 5. warmer, golden light and a clearer, inhabited atmosphere
     const L = smooth(k);
@@ -650,7 +747,7 @@ export class Adventure {
     return ps;
   }
 
-  private burst(x: number, y: number, z: number, n = 22) {
+  burst(x: number, y: number, z: number, n = 22) {
     (this.sparkle.emitter as Vector3).set(x, y, z);
     this.sparkle.manualEmitCount = n;
   }
@@ -800,13 +897,14 @@ export class Adventure {
     this.killa.root.position.copyFrom(k);
     this.killa.root.rotation.y = this.killaHeading;
     // greeting wave while the explorer approaches for the first time; gestures while she speaks
-    const waving = !this.save.flags.introDialogue && this.meeting !== 'talk' && d < 32 && d > 2.6 && this.cine < 0;
+    const stPending = STATIONS[this.station] && !this.relocate && !this.save.heard.includes(STATIONS[this.station].key);
+    const waving = (!this.save.flags.introDialogue || !!stPending) && this.meeting !== 'talk' && d < 32 && d > 2.6 && this.cine < 0;
     this.killa.wave += ((waving ? 1 : 0) - this.killa.wave) * Math.min(1, dt * 4);
     const speaking = this.modal === 'dialogue' && this.meeting !== 'approach' && (this.voice.status === 'speaking' || this.advanceTimer > 0);
     this.killa.talk += ((speaking ? 1 : 0) - this.killa.talk) * Math.min(1, dt * 4);
     this.killa.animate(dt, this.killaSpeed, true, 0, time + 1.7);
     // speech bubble: someone to talk to
-    const bubble = this.modal === 'none' && this.cine < 0 && (!this.save.flags.introDialogue || d < 22);
+    const bubble = this.modal === 'none' && this.cine < 0 && (!this.save.flags.introDialogue || d < 22 || !!stPending);
     if (this.bubble.isEnabled() !== bubble) this.bubble.setEnabled(bubble);
     if (bubble) this.bubble.position.y = 2.25 + Math.sin(time * 2.4) * 0.06;
   }
@@ -842,8 +940,11 @@ export class Adventure {
 
   /** Later conversations (TALK prompt). */
   openDialogue() {
-    const f = this.save.flags;
-    this.dialogueTree = f.treasure || this.save.puzzles.includes(PUZZLE_ID) ? AFTER_DIALOGUE : REPEAT_DIALOGUE;
+    const o = this.save.objective;
+    if (this.save.puzzles.includes(PUZZLE_ID)) {
+      STAGE_REPEAT.hint.text = STAGE_HINTS[o] ?? STAGE_HINTS.complete;
+      this.dialogueTree = STAGE_REPEAT;
+    } else this.dialogueTree = REPEAT_DIALOGUE;
     const p = this.d.player;
     this.killaHeading = Math.atan2(p.pos.x - this.killaPos.x, p.pos.z - this.killaPos.z);
     p.heading = Math.atan2(this.killaPos.x - p.pos.x, this.killaPos.z - p.pos.z);
@@ -856,6 +957,77 @@ export class Adventure {
 
   private get firstMeeting() {
     return this.dialogueTree === MEET_DIALOGUE || this.dialogueTree === MEET_LATE_DIALOGUE;
+  }
+
+  // ---- Killa's stations (Milestone E) ----
+
+  /** Move Killa to the station of `stage` (instantly, or when the explorer is not looking). */
+  moveKillaToStation(stage: number, instant = false) {
+    const st = STATIONS[stage];
+    if (!st || this.station === stage) return;
+    this.station = stage;
+    const heading = Math.atan2(st.face[0], st.face[1]);
+    if (instant) {
+      this.relocate = null;
+      this.relocateToGuardhouse = false;
+      this.killaHome.set(st.x, this.ground(st.x, st.z, 30), st.z);
+      this.killaHomeHeading = heading;
+      this.killaPos.copyFrom(this.killaHome);
+      this.killaHeading = heading;
+    } else {
+      this.relocate = { x: st.x, z: st.z, heading };
+    }
+  }
+
+  private relocateWait = 0;
+  private updateStationRelocation(dt: number) {
+    // follow the objective's stage
+    const stage = STAGE_OF[this.save.objective] ?? 1;
+    if (stage >= 2 && this.save.flags.introDialogue && this.station !== stage && this.modal === 'none') this.moveKillaToStation(stage);
+    const r = this.relocate;
+    if (!r || this.meeting !== 'none' || this.modal !== 'none') return;
+    const k = this.killaPos;
+    const cam = this.d.camera.cam;
+    const p = this.d.player.pos;
+    const d = Math.hypot(p.x - k.x, p.z - k.z);
+    const fx = cam.target.x - cam.position.x;
+    const fz = cam.target.z - cam.position.z;
+    const behind = fx * (k.x - cam.position.x) + fz * (k.z - cam.position.z) < 0;
+    const dNew = Math.hypot(p.x - r.x, p.z - r.z);
+    const newVisible = fx * (r.x - cam.position.x) + fz * (r.z - cam.position.z) > 0 && dNew < 60;
+    this.relocateWait += dt;
+    // normally she moves while unseen; if the explorer is already waiting at her next spot, she
+    // joins them after a few seconds anyway (never leaves the player waiting at an empty station)
+    if (((d > 30 || behind || !this.killa.root.isEnabled()) && !(newVisible && dNew < 25)) || this.relocateWait > 6) {
+      this.relocateWait = 0;
+      this.relocate = null;
+      this.relocateToGuardhouse = false;
+      this.killaHome.set(r.x, this.ground(r.x, r.z, 30), r.z);
+      this.killaHomeHeading = r.heading;
+      k.copyFrom(this.killaHome);
+      this.killaHeading = r.heading;
+      this.killaSpeed = 0;
+    }
+  }
+
+  private beginStationTalk(st: Station) {
+    this.stationTalk = st;
+    this.meeting = 'approach';
+    this.meetT = 0;
+    this.setModal('dialogue');
+    this.voice.stop();
+    this.pickFrameSide();
+    this.setCamMode('frame');
+    this.dialogueTree = st.tree;
+  }
+
+  private finishStationTalk() {
+    const st = this.stationTalk;
+    if (!st) return;
+    this.stationTalk = null;
+    if (!this.save.heard.includes(st.key)) this.save.heard.push(st.key);
+    if (st.key === 'p3') this.unlockNote('Seasons south of the equator');
+    this.persist();
   }
 
   /** Subtitles are shown when chosen, or whenever the voice cannot be heard. */
@@ -874,7 +1046,7 @@ export class Adventure {
     note.hidden = !n.note;
     if (n.note) note.innerHTML = noteHtml(n.note);
     if (id === 'mystery' || id === 'stones') this.unlockNote('The three worlds');
-    $('dlg-skip').hidden = !this.firstMeeting;
+    $('dlg-skip').hidden = !this.firstMeeting && !this.stationTalk;
     const box = $('dlg-choices');
     box.innerHTML = '';
     const choices = n.choices.length ? n.choices : [{ text: 'Next ▸', next: n.next ?? null, effect: undefined }];
@@ -905,6 +1077,7 @@ export class Adventure {
     this.advanceTimer = 0;
     const effect = choiceEffect ?? n.effect;
     if (effect === 'finishIntro') this.finishIntro();
+    if (effect === 'stationDone') this.finishStationTalk();
     if (effect === 'transform') {
       if (!this.save.flags.transformed) { this.startTransformation(next); return; }
     }
@@ -925,6 +1098,7 @@ export class Adventure {
 
   /** Skip the rest of the first meeting (the transformation still plays, and can be skipped too). */
   skipIntro() {
+    if (this.stationTalk && this.modal === 'dialogue') { this.finishStationTalk(); this.closeDialogue(); return; }
     if (!this.firstMeeting || this.modal !== 'dialogue') return;
     this.voice.stop();
     this.finishIntro();
@@ -951,6 +1125,7 @@ export class Adventure {
   }
 
   private closeDialogue() {
+    if (this.stationTalk) this.finishStationTalk();
     this.voice.stop();
     this.advanceTimer = 0;
     this.meeting = 'none';
@@ -988,8 +1163,12 @@ export class Adventure {
     $('set-voice').textContent = !canSpeak ? 'Not supported' : p.voice ? 'On' : 'Off';
     $('set-subs').textContent = p.subs ? 'On' : 'Off (shown when voice is off)';
     $('set-sound').textContent = p.sound ? 'On' : 'Off';
+    ($('set-voicevol') as HTMLInputElement).value = String(Math.round(p.voiceVol * 100));
+    ($('set-ambvol') as HTMLInputElement).value = String(Math.round(p.ambVol * 100));
     $('set-voice-name').textContent = canSpeak
-      ? `Killa’s voice is generated by your browser’s built-in speech synthesis${this.voice.voiceName ? ` (${this.voice.voiceName})` : ''}. It is not a recorded actor.`
+      ? this.voice.recorded
+        ? 'Killa’s lines are pre-recorded with an AI-generated voice (Kokoro text-to-speech), not a human actor. Your browser’s speech synthesis is only a fallback.'
+        : `Killa’s voice is generated by your browser’s built-in speech synthesis${this.voice.voiceName ? ` (${this.voice.voiceName})` : ''}. It is not a recorded actor.`
       : 'This browser has no speech synthesis, so Killa’s lines are shown as text.';
   }
 
@@ -1036,14 +1215,15 @@ export class Adventure {
 
   private buildCoins(): Mesh {
     const { scene, world } = this.d;
+    // Milestone C trail (ids mp-coin-01..15 unchanged, so old saves keep their coins)
     const pts: Array<[number, number]> = [[3, -108.5]];
     for (let k = AG.count - 1; k >= 0; k--) pts.push([AG.stairX, AG.zStart - AG.depth * k - 2.4]);
     pts.push([1.5, -40.6], [5.5, -39.6], [9.2, -38.4], [12.2, -37.2]);
-    pts.forEach(([x, z], i) => {
-      const y = world.groundAt(x, z, 200, 400).y + 0.85;
-      this.coins.push({ id: `mp-coin-${String(i + 1).padStart(2, '0')}`, x, y, z, taken: false, anim: -1 });
-    });
-    for (const c of this.coins) c.taken = this.save.coins.includes(c.id);
+    const p1 = pts.map(([x, z], i) => ({ id: `mp-coin-${String(i + 1).padStart(2, '0')}`, x, z, y: 200, group: 'p1' as CoinGroup }));
+    for (const c of coinLayout(p1)) {
+      const y = (c.group === 'p1' ? world.groundAt(c.x, c.z, 200, 400).y : world.groundAt(c.x, c.z, c.y + 1.2, 0).y) + 0.85;
+      this.coins.push({ id: c.id, x: c.x, y, z: c.z, taken: this.save.coins.includes(c.id), anim: -1, group: c.group });
+    }
 
     const disc = MeshBuilder.CreateCylinder('coinDisc', { height: 0.05, diameter: 0.42, tessellation: 24 }, scene);
     const rim = MeshBuilder.CreateTorus('coinRim', { diameter: 0.4, thickness: 0.05, tessellation: 24 }, scene);
@@ -1068,14 +1248,28 @@ export class Adventure {
   private tmpS = new Vector3();
   private tmpP = new Vector3();
 
+  /** Which coin groups are out: later trails appear when the previous treasure has been taken. */
+  private groupOn: Record<CoinGroup, boolean> = { p1: false, p2: false, p3: false, p4: false, hidden: false };
   private updateCoins(dt: number, time: number) {
     const visible = this.eraK >= 1;
     this.coinMesh.setEnabled(visible);
     if (!visible) return;
+    const a = this.save.artefacts;
+    const g = this.groupOn;
+    g.p1 = true; g.hidden = true;
+    g.p2 = a.includes('golden-llama');
+    g.p3 = a.includes('silver-moon');
+    g.p4 = a.includes('golden-sun');
     const p = this.d.player.pos;
     for (let i = 0; i < this.coins.length; i++) {
       const c = this.coins[i];
       let s = 1;
+      if (!g[c.group] && !c.taken) {
+        // not yet revealed
+        this.tmpM.copyFrom(ZERO_MATRIX);
+        this.tmpM.copyToArray(this.coinMatrices, i * 16);
+        continue;
+      }
       let y = c.y + Math.sin(time * 2.2 + i) * 0.08;
       if (c.taken) {
         if (c.anim < 0) s = 0;
@@ -1100,7 +1294,7 @@ export class Adventure {
     this.coinMesh.thinInstanceBufferUpdated('matrix');
   }
 
-  private collectCoin(c: { id: string; x: number; y: number; z: number; taken: boolean; anim: number }) {
+  private collectCoin(c: { id: string; x: number; y: number; z: number; taken: boolean; anim: number; group: CoinGroup }) {
     if (c.taken || this.save.coins.includes(c.id)) { c.taken = true; return; }
     c.taken = true;
     c.anim = 0;
@@ -1225,24 +1419,7 @@ export class Adventure {
   }
 
   private buildRelic(): TransformNode {
-    const { scene } = this.d;
-    const root = new TransformNode('goldenLlama', scene);
-    const m = new StandardMaterial('relicMat', scene);
-    m.diffuseColor = new Color3(0.85, 0.57, 0.14);
-    m.specularColor = new Color3(1, 0.88, 0.5);
-    m.specularPower = 48;
-    m.emissiveColor = new Color3(0.3, 0.18, 0.02);
-    const part = (mesh: Mesh, x: number, y: number, z: number) => { mesh.parent = root; mesh.material = m; mesh.position.set(x, y, z); return mesh; };
-    const body = part(MeshBuilder.CreateCapsule('lBody', { height: 0.3, radius: 0.07 }, scene), 0, 0.2, 0);
-    body.rotation.x = Math.PI / 2;
-    part(MeshBuilder.CreateCapsule('lNeck', { height: 0.2, radius: 0.035 }, scene), 0, 0.33, 0.11);
-    const head = part(MeshBuilder.CreateCapsule('lHead', { height: 0.1, radius: 0.035 }, scene), 0, 0.43, 0.14);
-    head.rotation.x = Math.PI / 2;
-    for (const sx of [-1, 1]) {
-      part(MeshBuilder.CreateCylinder('lEar', { height: 0.06, diameterTop: 0, diameterBottom: 0.025, tessellation: 6 }, scene), sx * 0.02, 0.48, 0.12);
-      for (const sz of [-1, 1]) part(MeshBuilder.CreateCylinder('lLeg', { height: 0.16, diameter: 0.03, tessellation: 6 }, scene), sx * 0.04, 0.08, sz * 0.09);
-    }
-    part(MeshBuilder.CreateSphere('lTail', { diameter: 0.05, segments: 6 }, scene), 0, 0.24, -0.16);
+    const root = makeLlama(this.d.scene);
     root.position.set(RELIC_SPOT.x, 0.85, RELIC_SPOT.z - 0.35);
     root.scaling.setAll(1.3);
     return root;
@@ -1364,6 +1541,7 @@ export class Adventure {
   private savedZoom = 6.5;
 
   closePuzzle() {
+    if (this.quests.active !== 'none') { this.quests.closePanel(); return; }
     $('puzzle').hidden = true;
     this.d.explorerRoot.setEnabled(true);
     this.d.camera.setZoom(this.savedZoom);
@@ -1374,6 +1552,7 @@ export class Adventure {
   private takeRelic() {
     if (this.save.flags.treasure) return;
     this.save.flags.treasure = true;
+    if (!this.save.artefacts.includes('golden-llama')) this.save.artefacts.push('golden-llama');
     this.save.gold += RELIC_VALUE;
     this.save.checkpoint = 'chamber';
     this.relic.setEnabled(false);
@@ -1382,9 +1561,10 @@ export class Adventure {
     this.d.audio.chime();
     this.toast(`The golden llama! +${RELIC_VALUE} gold`, 'gold');
     this.unlockNote('Offerings of gold');
-    this.setObjective('explore');
+    this.setObjective('p2go');
     this.refreshHud(true);
     this.persist();
+    setTimeout(() => this.toast('A new trail of gold has appeared on the plaza ▲'), 1800);
   }
 
   // =====================================================================
@@ -1591,7 +1771,13 @@ export class Adventure {
     }
     if (this.marker.isEnabled()) {
       this.marker.rotation.y = time * 1.4;
-      this.marker.position.y = 3.4 + Math.sin(time * 2) * 0.12;
+      this.marker.position.y = this.markerBaseY + Math.sin(time * 2) * 0.12;
+      // fade the marker and light column when the camera is right next to them
+      const c = this.d.camera.cam.position;
+      const dm = Math.hypot(c.x - this.marker.position.x, c.y - this.marker.position.y, c.z - this.marker.position.z);
+      this.marker.visibility = Math.max(0, Math.min(1, (dm - 2.5) / 4));
+      const db = Math.hypot(c.x - this.beacon.position.x, c.z - this.beacon.position.z);
+      this.beacon.visibility = Math.max(0.05, Math.min(1, (db - 3) / 8));
     }
   }
 
@@ -1619,7 +1805,7 @@ export class Adventure {
     if (s.flags.transformed && s.flags.introDialogue && Math.hypot(p.x - SUN_GATE.x, p.z - SUN_GATE.z) < 4.5) {
       return this.actWatch;
     }
-    return null;
+    return this.quests.findInteraction(p.x, p.y, p.z);
   }
 
   private lastPrompt: Interaction | null = null;
@@ -1639,7 +1825,7 @@ export class Adventure {
     }
   }
 
-  private setModal(m: Modal) {
+  setModal(m: Modal) {
     this.modal = m;
     document.body.classList.toggle('modal', m !== 'none');
     document.body.classList.toggle('cine', m === 'cinematic');
@@ -1650,7 +1836,7 @@ export class Adventure {
     }
   }
 
-  private setObjective(o: string) {
+  setObjective(o: string) {
     if (this.save.objective === o) return;
     this.save.objective = o;
     this.refreshHud(false);
@@ -1661,7 +1847,7 @@ export class Adventure {
     this.d.audio.chime();
   }
 
-  private refreshHud(pulse: boolean) {
+  refreshHud(pulse: boolean) {
     $('gold-count').textContent = String(this.save.gold);
     $('objective').textContent = OBJECTIVES[this.save.objective] ?? '';
     if (pulse) {
@@ -1682,7 +1868,7 @@ export class Adventure {
     setTimeout(() => el.remove(), 3300);
   }
 
-  private unlockNote(title: string) {
+  unlockNote(title: string) {
     const key = 'note:' + title;
     if (this.save.discovered.includes(key)) return;
     this.save.discovered.push(key);
@@ -1703,7 +1889,6 @@ export class Adventure {
 
   private renderJournal() {
     const s = this.save;
-    const solved = s.puzzles.includes(PUZZLE_ID);
     const landmarks = ZONES.map((z) => z.name).filter((n, i, a) => a.indexOf(n) === i);
     const found = landmarks.filter((n) => s.discovered.includes(n));
     const notes: Note[] = [GENERAL_NOTES[0]];
@@ -1712,20 +1897,39 @@ export class Adventure {
     if (unlocked('Inca stonework') || found.length >= 3) notes.push(GENERAL_NOTES[2]);
     if (s.flags.transformed) notes.push(GENERAL_NOTES[3]);
     if (unlocked('Killa')) notes.push(GENERAL_NOTES[4]);
+    if (unlocked('Seasons south of the equator') || s.puzzles.includes(P3_ID)) notes.push(GENERAL_NOTES[5]);
+    if (unlocked('Sun, moon and stars') || s.puzzles.includes(P2_ID)) notes.push(GENERAL_NOTES[6]);
     if (unlocked('Offerings of gold')) notes.push(OFFERINGS_NOTE);
     const stat = (k: string, v: string) => `<div class="stat"><span>${k}</span><span>${v}</span></div>`;
     const coinsTaken = this.coins.filter((c) => c.taken).length;
+    const stage = STAGE_OF[s.objective] ?? 1;
+    const solvedN = PUZZLES.filter((p) => s.puzzles.includes(p.id)).length;
+    const puzzleRows = PUZZLES.map((p, i) => {
+      const known = i === 0 || stage > i || s.puzzles.includes(p.id);
+      return stat(`Puzzle ${i + 1}: ${known ? esc(p.name) : '???'}`, s.puzzles.includes(p.id) ? '✓ Solved' : known ? esc(p.place) : 'Not yet found');
+    }).join('');
+    const clues = stage >= 2 ? `<section><h4>Clue stones (Sacred Plaza)</h4>
+        ${WINDOW_CLUES.map((c) => s.clues.includes(c.id) ? `<div class="entry"><span class="tag story">Story</span> ${esc(c.text)}</div>` : '<div class="entry todo">Clue stone not yet read</div>').join('')}
+      </section>` : '';
     $('journal-body').innerHTML = `
+      ${s.flags.complete ? '<section class="done"><h4>✦ Adventure complete ✦</h4><p>You solved all four puzzles of Machu Picchu. Explore freely and look for the remaining hidden coins.</p></section>' : ''}
       <section><h4>Current objective</h4><p>${esc(OBJECTIVES[s.objective] ?? '')}</p></section>
+      <section><h4>Adventure (${solvedN} / ${PUZZLES.length} puzzles)</h4>
+        ${puzzleRows}
+      </section>
       <section><h4>Progress</h4>
         ${stat('Gold', String(s.gold))}
         ${stat('Gold coins found', `${coinsTaken} / ${this.coins.length}`)}
         ${stat('Transformation witnessed', s.flags.transformed ? '✓' : '—')}
         ${stat('Met Killa', s.flags.introDialogue ? '✓' : '—')}
-        ${stat('Puzzle: The Turning Stones', solved ? '✓ Solved' : 'Unsolved')}
-        ${stat('Hidden chamber treasure', s.flags.treasure ? '✓ Found' : '—')}
         ${stat('Landmarks discovered', `${found.length} / ${landmarks.length}`)}
       </section>
+      <section><h4>Artefacts (${s.artefacts.length} / ${ARTEFACT_ORDER.length})</h4>
+        ${ARTEFACT_ORDER.map((id) => s.artefacts.includes(id)
+          ? `<div class="entry"><b>${esc(ARTEFACTS[id].name)}</b><p><span class="tag story">Story</span> ${esc(ARTEFACTS[id].text)} Invented for the game.</p></div>`
+          : '<div class="entry todo">Artefact not yet found</div>').join('')}
+      </section>
+      ${clues}
       <section><h4>Landmarks</h4>
         ${landmarks.map((n) => {
           const note = LANDMARK_NOTES[n];
@@ -1736,7 +1940,7 @@ export class Adventure {
       <section><h4>Notes</h4>
         ${notes.map((n) => `<div class="entry"><b>${esc(n.title)}</b><p>${noteHtml(n)}</p></div>`).join('')}
         <p class="legend"><span class="tag history">History</span> documented or widely accepted by historians.
-        <span class="tag story">Story</span> invented for this game.</p>
+        <span class="tag story">Story</span> invented for this game (the puzzles, chambers, mechanisms, treasures and Killa).</p>
         <p class="legend">The landscape and buildings are an artistic approximation, not a survey-accurate reconstruction.</p>
         <button class="reset" id="journal-reset">Start a new journey (erase progress)</button>
       </section>`;
@@ -1769,7 +1973,10 @@ export class Adventure {
 
   private wireUi() {
     const { input } = this.d;
-    this.cineEls.skip.addEventListener('click', () => this.skipTransformation());
+    this.cineEls.skip.addEventListener('click', () => {
+      if (this.quests.finaleActive) this.quests.skipFinale(); else this.skipTransformation();
+    });
+    $('complete-close').addEventListener('click', () => this.closeCompletion());
     $('btn-journal').addEventListener('click', () => this.toggleJournal());
     $('journal-close').addEventListener('click', () => this.closeJournal());
     $('pz-close').addEventListener('click', () => this.closePuzzle());
@@ -1785,15 +1992,26 @@ export class Adventure {
     $('set-voice').addEventListener('click', () => { if (this.voice.supported) this.setVoice(!this.prefs.voice); });
     $('set-subs').addEventListener('click', () => this.setSubtitles(!this.prefs.subs));
     $('set-sound').addEventListener('click', () => this.setSound(!this.prefs.sound));
+    $('set-voicevol').addEventListener('input', (e) => {
+      this.prefs.voiceVol = Number((e.target as HTMLInputElement).value) / 100;
+      this.voice.volume = this.prefs.voiceVol;
+      savePrefs(this.prefs);
+    });
+    $('set-ambvol').addEventListener('input', (e) => {
+      this.prefs.ambVol = Number((e.target as HTMLInputElement).value) / 100;
+      this.d.audio.setAmbienceVolume(this.prefs.ambVol);
+      savePrefs(this.prefs);
+    });
     $('set-help').addEventListener('click', () => { $('help').hidden = false; });
     window.addEventListener('keydown', (e) => {
       if (e.code === 'Escape') {
         if (!$('settings').hidden) this.closeSettings();
-        else if (this.modal === 'cinematic') this.skipTransformation();
+        else if (this.modal === 'cinematic') { if (this.quests.finaleActive) this.quests.skipFinale(); else this.skipTransformation(); }
+        else if (this.modal === 'complete') this.closeCompletion();
         else if (this.modal === 'journal') this.closeJournal();
         else if (this.modal === 'puzzle') this.closePuzzle();
         else if (this.modal === 'dialogue') {
-          if (this.firstMeeting) this.skipIntro();
+          if (this.firstMeeting || this.stationTalk) this.skipIntro();
           else this.closeDialogue();
         }
       }
@@ -1811,6 +2029,36 @@ export class Adventure {
     document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
   }
 
+  /** Hand the camera back to the explorer smoothly (after a puzzle close-up or the finale). */
+  releaseCamera() {
+    this.setCamMode('release');
+  }
+
+  // ---- adventure completion ----
+
+  showCompletion() {
+    const s = this.save;
+    const taken = this.coins.filter((c) => c.taken).length;
+    const mins = Math.max(1, Math.round(s.playSeconds / 60));
+    $('complete-stats').innerHTML = `
+      <div class="stat"><span>Gold</span><span>${s.gold}</span></div>
+      <div class="stat"><span>Gold coins found</span><span>${taken} / ${this.coins.length}</span></div>
+      <div class="stat"><span>Puzzles solved</span><span>${PUZZLES.filter((p) => s.puzzles.includes(p.id)).length} / ${PUZZLES.length}</span></div>
+      <div class="stat"><span>Time exploring</span><span>about ${mins} min</span></div>
+      <div class="artefacts">${ARTEFACT_ORDER.map((id) => `<span class="artefact ${s.artefacts.includes(id) ? 'got' : ''}">${esc(ARTEFACTS[id].name)}</span>`).join('')}</div>
+      <p class="legend"><span class="tag story">Story</span> The puzzles, chambers and treasures are invented for the game.</p>`;
+    this.setModal('complete');
+    $('complete').hidden = false;
+    this.d.audio.chime();
+  }
+
+  closeCompletion() {
+    $('complete').hidden = true;
+    this.setModal('none');
+    this.setCamMode('release');
+    this.toast(`${this.coins.length - this.coins.filter((c) => c.taken).length} hidden coins are still waiting to be found`);
+  }
+
   // ---- test hooks ----
   debugState() {
     return {
@@ -1825,13 +2073,24 @@ export class Adventure {
       interaction: this.interaction?.text ?? null,
       meeting: this.meeting,
       node: this.nodeId,
-      voice: this.voice.status,
+      voice: this.voice.status, voiceMode: this.voice.lastMode,
       voiceName: this.voice.voiceName,
       subtitles: this.subtitlesVisible,
       prefs: { ...this.prefs },
       camMode: this.camMode,
       nav: { shown: !$('nav').hidden, bearing: this.nav.bearing, arrowDeg: this.nav.arrowDeg, distance: this.nav.distance, label: $('nav-label').textContent },
       beacon: this.beacon.isEnabled(),
+      beaconAt: { x: this.beacon.position.x, z: this.beacon.position.z },
+      station: this.station,
+      relocating: !!this.relocate,
+      stationTalk: this.stationTalk?.key ?? null,
+      coinsTotal: this.coins.length,
+      coinGroups: this.coins.reduce((a, c) => { a[c.group] = (a[c.group] ?? 0) + 1; return a; }, {} as Record<string, number>),
+      coinsVisible: this.coins.filter((c) => this.groupOn[c.group] && !c.taken).length,
+      quests: this.quests.debug(),
+      animals: this.herds.debug(),
+      people: this.villagers.debug(),
+      condors: this.condors.debug(),
     };
   }
 
@@ -1867,6 +2126,7 @@ const WARM_SUN = new Color3(1.0, 0.84, 0.62);
 const WARM_SKY = new Color3(0.88, 0.84, 0.9);
 const WARM_FOG = new Color3(0.8, 0.76, 0.72);
 const newPoseTmp = newPose();
+const ZERO_MATRIX = Matrix.Scaling(0, 0, 0);
 
 // Wheel orientation constants (verified visually: glyph index w sits under the gold marker).
 const WHEEL_SPIN_SIGN = -1;

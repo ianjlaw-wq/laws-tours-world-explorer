@@ -53,6 +53,8 @@ export class NavIndicator {
   private lastDeg = 1e9;
   private lastText = '';
   private proj = { s: 0, d: 0 };
+  /** the original Sun Gate -> doorway route aims straight at the goal when off-route in the city */
+  firstRoute = true;
   private carrot = { x: 0, z: 0 };
   /** for tests: last computed world bearing to the steering point, and the arrow angle */
   bearing = 0;
@@ -61,6 +63,17 @@ export class NavIndicator {
   distance = 0;
 
   constructor(private route: Polyline, private name: string) {}
+
+  /**
+   * Point at a different route. `directOff` = aim straight at the goal when the player is this far
+   * off the route in the open city (the first route keeps its original behaviour).
+   */
+  setRoute(route: Polyline, name: string) {
+    if (this.route === route && this.name === name) return;
+    this.route = route;
+    this.name = name;
+    this.lastText = '';
+  }
 
   hide() {
     if (!this.shown) return;
@@ -78,7 +91,7 @@ export class NavIndicator {
     const end = r.pts[r.pts.length - 1];
     let tx: number, tz: number, dist: number;
     const directToGoal = Math.hypot(end[0] - px, end[1] - pz);
-    if ((this.proj.d > 12 && pz > -50) || directToGoal < 14) {
+    if ((this.proj.d > 12 && pz > -50 && this.firstRoute) || directToGoal < 14) {
       tx = end[0]; tz = end[1]; dist = directToGoal;
     } else {
       r.pointAt(this.proj.s + 9, this.carrot);

@@ -10,7 +10,7 @@ import { CollisionWorld } from './colliders';
 import { TerrainGrid, trailInfo, DETAIL } from './terrain';
 import { fbm, rng } from './noise';
 import {
-  AG, CHAMBER, EAST_Y, FLANK, GUARDHOUSE, PADS, PLAZA_Y, SUN_GATE, TRAIL, WEST_Y,
+  AG, CHAMBER, CONDOR, EAST_Y, FLANK, GUARDHOUSE, PADS, PLAZA_Y, SUN_GATE, TRAIL, WEST_Y, WIN,
 } from './layout';
 import { cloudTexture, grassBladeTexture, leafClusterTexture } from './textures';
 import { boulderMaterial, cropMaterial, foliageMaterial, groundMaterial, stoneMaterial, tex, thatchMaterial } from './materials';
@@ -81,7 +81,8 @@ export class Builder {
   }
 
   /** Axis box centred at (x,z) with local width w (x) and depth d (z), from y0 to y1, yawed by rot. */
-  block(key: MatKey, x: number, z: number, w: number, d: number, y0: number, y1: number, rot = 0, collide = true, tile = 0) {
+  block(key: MatKey, x: number, z: number, w: number, d: number, y0: number, y1: number, rot = 0, collide = true, tile = 0,
+    slant?: { zMinTop?: number; zMaxTop?: number; xMinTop?: number; xMaxTop?: number }) {
     const h = y1 - y0;
     if (!tile) tile = key === 'fine' ? 2.4 : key === 'grass' ? 6 : 1.9;
     const fu = (a: number, b: number) => new Vector4(0, 0, a / tile, b / tile);
@@ -92,6 +93,18 @@ export class Builder {
     const masonry = key === 'stone' || key === 'fine';
     const wallLike = masonry && h > 1 && Math.min(w, d) <= 1.6;
     if (wallLike) this.batter(m, w, d, h);
+    if (slant) {
+      // move the top edge of a face outwards (towards the opening): jambs lean in, openings taper
+      const pos = m.getVerticesData('position')!;
+      for (let i = 0; i < pos.length; i += 3) {
+        if (pos[i + 1] <= 0) continue;
+        if (slant.zMinTop && pos[i + 2] < 0) pos[i + 2] -= slant.zMinTop;
+        if (slant.zMaxTop && pos[i + 2] > 0) pos[i + 2] += slant.zMaxTop;
+        if (slant.xMinTop && pos[i] < 0) pos[i] -= slant.xMinTop;
+        if (slant.xMaxTop && pos[i] > 0) pos[i] += slant.xMaxTop;
+      }
+      m.setVerticesData('position', pos);
+    }
     this.paint(m, masonry);
     m.position.set(x, y0 + h / 2, z);
     m.rotation.y = rot;
@@ -189,10 +202,12 @@ export class Builder {
     const doorX = opts.door ?? 0;
     const leftW = hw + doorX - door / 2;
     const rightW = hw - doorX - door / 2;
+    // trapezoidal doorway: the jambs lean in by ~12 cm at lintel height
+    const lean = (0.12 * (top - floor + 0.6)) / 2.75;
     [px, pz] = L(-hw + leftW / 2, hd - t / 2);
-    this.block(key, px, pz, leftW, t, floor - 0.6, top, rot);
+    this.block(key, px, pz, leftW, t, floor - 0.6, top, rot, true, 0, { xMaxTop: lean });
     [px, pz] = L(hw - rightW / 2, hd - t / 2);
-    this.block(key, px, pz, rightW, t, floor - 0.6, top, rot);
+    this.block(key, px, pz, rightW, t, floor - 0.6, top, rot, true, 0, { xMinTop: lean });
     this.ruin = was;
     this.gableCtx = false;
     [px, pz] = L(doorX, hd - t / 2);
@@ -458,6 +473,8 @@ function buildUrbanCore(b: Builder) {
   b.block('stone', -20.7, 16, 1.8, 112, PLAZA_Y - 1.5, WEST_Y, 0);
   b.stairs('stone', -19.78, 2, 2, PLAZA_Y, WEST_Y, -Math.PI / 2); // steps rise towards -x
   b.stairs('stone', -19.78, 40, 2, PLAZA_Y, WEST_Y, -Math.PI / 2);
+  // stone landings behind the stair tops (cover the terrain dip along the wall foot)
+  for (const z of [2, 40]) b.block('stone', -22.9, z, 2.6, 2.6, WEST_Y - 0.7, WEST_Y + 0.01, 0);
   b.block('stone', 21, 10, 2, 100, EAST_Y - 1.5, PLAZA_Y, 0);
   b.stairs('stone', 22.02, -6, 2, EAST_Y, PLAZA_Y, -Math.PI / 2);
   b.stairs('stone', 22.02, 30, 2, EAST_Y, PLAZA_Y, -Math.PI / 2);
@@ -506,17 +523,21 @@ function buildUrbanCore(b: Builder) {
     b.wall('fine', -43.3, 25.6, -36, 25.6, base - 0.5, base + 4.6, 1.2);
     b.wall('fine', -43.3, 38.4, -36, 38.4, base - 0.5, base + 4.6, 1.2);
     b.block('fine', -42.6, 32, 1.2, 3.6, base, base + 0.9, 0); // altar stone
-    // Temple of the Three Windows: east-facing wall with three openings
-    const wx = -23.6;
-    const z0 = 26;
-    const z1 = 38;
-    b.wall('fine', wx, z0, wx, z1, base - 0.5, base + 1.8, 1.1); // sill course
-    b.wall('fine', wx, z0, wx, z1, base + 3.3, base + 4.4, 1.1); // lintel course
-    const piers = [z0, 29.2, 32.6, 36, z1];
-    for (let i = 0; i < piers.length; i++) {
-      const pz = piers[i];
-      const wdt = i === 0 || i === piers.length - 1 ? 1.6 : 1.6;
-      b.block('fine', wx, Math.min(z1 - 0.8, Math.max(z0 + 0.8, pz)), 1.1, wdt, base + 1.8, base + 3.3, 0);
+    // Temple of the Three Windows: east-facing wall with three equal trapezoidal windows
+    // (narrower at the top, as in Inca masonry). Room open to the west (the Sacred Plaza).
+    const wx = WIN.wx;
+    const z0 = WIN.z0;
+    const z1 = WIN.z1;
+    b.wall('fine', wx, z0, wx, z1, base - 0.5, base + WIN.sill, 1.1); // sill course
+    b.wall('fine', wx, z0, wx, z1, base + WIN.top, base + 4.4, 1.1); // lintel course
+    const half = WIN.w / 2;
+    const edges = [z0, ...WIN.zs.flatMap((zc) => [zc - half, zc + half]), z1];
+    for (let i = 0; i < edges.length; i += 2) {
+      const a = edges[i], c = edges[i + 1];
+      // piers: inner faces slant inwards towards the top (trapezoidal openings)
+      const slantS = i > 0 ? 0.16 : 0; // face towards -z is a window side
+      const slantN = i < edges.length - 2 ? 0.16 : 0;
+      b.block('fine', wx, (a + c) / 2, 1.1, c - a, base + WIN.sill, base + WIN.top, 0, true, 0, { zMinTop: slantS, zMaxTop: slantN });
     }
     b.wall('fine', -24, z0, -30, z0, base - 0.5, base + 4.4, 1.0);
     b.wall('fine', -24, z1, -30, z1, base - 0.5, base + 4.4, 1.0);
@@ -558,6 +579,8 @@ function buildUrbanCore(b: Builder) {
     b.wall('stone', cx - 6, cz - 6, cx + 6, cz - 6, EAST_Y - 0.5, EAST_Y + 2.4, 0.8);
   }
 
+  buildCondorShrine(b);
+
   // --- Sacred Rock at the north end with two wayronas (three-walled halls)
   {
     b.block('rock', 0, 80, 8, 1.2, PLAZA_Y - 1, PLAZA_Y + 3.6, 0.15);
@@ -565,6 +588,58 @@ function buildUrbanCore(b: Builder) {
     b.house(-12, 76, 9, 5, Math.PI, PLAZA_Y, { roof: true, gable: true });
     b.house(12, 76, 9, 5, Math.PI, PLAZA_Y, { roof: true, gable: true });
   }
+}
+
+/**
+ * Milestone E (fictional): a wall with three niches west of the Temple of the Condor, and a hidden
+ * chamber under the lawn north of the head stone, reached by a stairwell (opened by the puzzle).
+ */
+function buildCondorShrine(b: Builder) {
+  const Y = EAST_Y;
+  const n = CONDOR.niche;
+  // niche wall: east face at x = n.x; three trapezoidal niches (recess depth 0.35)
+  const wx = n.x - 0.55;
+  const zA = n.zs[0] - 2.2, zB = n.zs[2] + 2.2;
+  b.block('fine', wx - 0.2, (zA + zB) / 2, 0.7, zB - zA, Y - 0.5, Y + 3.0, 0); // back of the wall
+  b.block('fine', wx + 0.35, (zA + zB) / 2, 0.4, zB - zA, Y - 0.5, Y + 0.75, 0, true, 0); // sill course
+  b.block('fine', wx + 0.35, (zA + zB) / 2, 0.4, zB - zA, Y + 2.05, Y + 3.0, 0, true, 0); // lintel course
+  const nh = 0.42; // niche half width at the bottom
+  const edges = [zA, ...n.zs.flatMap((zc) => [zc - nh, zc + nh]), zB];
+  for (let i = 0; i < edges.length; i += 2) {
+    const a = edges[i], c = edges[i + 1];
+    b.block('fine', wx + 0.35, (a + c) / 2, 0.4, c - a, Y + 0.75, Y + 2.05, 0, true, 0,
+      { zMinTop: i > 0 ? 0.1 : 0, zMaxTop: i < edges.length - 2 ? 0.1 : 0 });
+  }
+
+  // hidden chamber: lawn roof patch over the lowered terrain, with a hole for the stairwell
+  const R = CONDOR.room;
+  const W = CONDOR.well;
+  const top = Y + 0.02; // just above the plaza lawn (no z-fighting)
+  const roof = (x0: number, x1: number, z0: number, z1: number) =>
+    b.block('grass', (x0 + x1) / 2, (z0 + z1) / 2, x1 - x0, z1 - z0, R.ceil, top, 0, true, 6);
+  const hx0 = W.x - W.w / 2, hx1 = W.x + W.w / 2;
+  roof(27.5, hx0, -17.5, -2.5);
+  roof(hx1, 40, -17.5, -2.5);
+  roof(hx0, hx1, W.zBottom, -2.5);
+  roof(hx0, hx1, -17.5, W.zTop);
+  // stairwell side walls and the stairs (14 steps down to the floor)
+  const fl = R.floor;
+  b.block('fine', hx0 - 0.3, (W.zTop + R.z0) / 2, 0.6, R.z0 - W.zTop + 0.6, fl - 0.4, R.ceil, 0);
+  b.block('fine', hx1 + 0.3, (W.zTop + R.z0) / 2, 0.6, R.z0 - W.zTop + 0.6, fl - 0.4, R.ceil, 0);
+  b.block('fine', W.x, W.zTop - 0.3, W.w + 1.2, 0.6, fl - 0.4, R.ceil, 0);
+  b.stairs('fine', W.x, W.zTop, W.w, fl, Y, Math.PI, 0.3, 0.32);
+  // room: floor, walls (inside the lowered terrain), dressed-stone ceiling
+  b.block('fine', (R.x0 + R.x1) / 2, (R.z0 + R.z1) / 2, R.x1 - R.x0, R.z1 - R.z0, fl - 0.5, fl + 0.02, 0, true, 2.4);
+  b.block('fine', R.x0 - 0.35, (R.z0 + R.z1) / 2, 0.7, R.z1 - R.z0 + 1.4, fl - 0.4, R.ceil, 0);
+  b.block('fine', R.x1 + 0.35, (R.z0 + R.z1) / 2, 0.7, R.z1 - R.z0 + 1.4, fl - 0.4, R.ceil, 0);
+  b.block('fine', (R.x0 + R.x1) / 2, R.z1 + 0.35, R.x1 - R.x0, 0.7, fl - 0.4, R.ceil, 0);
+  // front wall either side of the stairwell
+  b.block('fine', (R.x0 + hx0 - 0.6) / 2, R.z0 - 0.35, hx0 - 0.6 - R.x0, 0.7, fl - 0.4, R.ceil, 0);
+  b.block('fine', (hx1 + 0.6 + R.x1) / 2, R.z0 - 0.35, R.x1 - hx1 - 0.6, 0.7, fl - 0.4, R.ceil, 0);
+  // altar for the final treasure at the north end, and side benches with niches
+  b.block('fine', 33.75, R.z1 - 1.0, 2.2, 1.0, fl, fl + 0.95, 0);
+  b.block('fine', R.x0 + 0.6, (R.z0 + R.z1) / 2, 0.5, 4.5, fl, fl + 0.45, 0);
+  b.block('fine', R.x1 - 0.6, (R.z0 + R.z1) / 2, 0.5, 4.5, fl, fl + 0.45, 0);
 }
 
 function buildFlankTerraces(b: Builder) {
