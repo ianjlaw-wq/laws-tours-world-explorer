@@ -12,7 +12,8 @@
     "touchtest": "node scripts/touch-test.mjs",
     "advtest": "node scripts/adventure-test.mjs",
     "dtest": "node scripts/milestone-d-test.mjs",
-    "perfprobe": "node scripts/perf-probe.mjs"
+    "perfprobe": "node scripts/perf-probe.mjs",
+    "etest": "node scripts/milestone-e-test.mjs"
   },
   "license": "UNLICENSED",
   "dependencies": {

@@ -5,6 +5,10 @@ export class Input {
   moveX = 0;
   moveY = 0;
   run = false;
+  /** RUN toggle (touch button / R key): run whenever moving, no stamina. */
+  runToggle = false;
+  /** called when the run mode changes (HUD indicator) */
+  onRunToggle: ((on: boolean) => void) | null = null;
   private jumpQueued = false;
   /** Accumulated camera look deltas in pixels since last consume */
   lookDX = 0;
@@ -29,6 +33,7 @@ export class Input {
       this.keys.add(e.code);
       this.pressed.add(e.code);
       if (e.code === 'Space') { this.jumpQueued = true; e.preventDefault(); }
+      if (e.code === 'KeyR') this.setRunToggle(!this.runToggle);
       if (e.code.startsWith('Arrow')) e.preventDefault();
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
@@ -81,7 +86,35 @@ export class Input {
 
     this.setupJoystick();
     this.setupJumpButton();
+    this.setupRunButton();
     this.setupActionButton();
+  }
+
+  setRunToggle(on: boolean) {
+    if (this.runToggle === on) return;
+    this.runToggle = on;
+    const btn = document.getElementById('btn-run');
+    if (btn) {
+      btn.classList.toggle('on', on);
+      btn.setAttribute('aria-pressed', String(on));
+      const lbl = btn.querySelector('.lbl');
+      if (lbl) lbl.textContent = on ? 'RUNNING' : 'RUN';
+    }
+    this.onRunToggle?.(on);
+  }
+
+  /**
+   * RUN button: a tap toggles walking / running. Its own pointer only (stopPropagation), so it
+   * never takes over the joystick finger or starts a camera swipe.
+   */
+  private setupRunButton() {
+    const btn = document.getElementById('btn-run');
+    if (!btn) return;
+    btn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.setRunToggle(!this.runToggle);
+    });
   }
 
   private currentPinch() {
@@ -205,10 +238,10 @@ export class Input {
       // keyboard: walk by default, Shift to run
       this.moveX = x / keyMag;
       this.moveY = y / keyMag;
-      this.run = shift;
+      this.run = shift !== this.runToggle; // Shift inverts the current mode (hold to run / to walk)
       return;
     }
-    // joystick: deflection controls speed; beyond ~80% = run
+    // joystick: deflection controls speed; RUN toggle selects walking or running
     const jm = Math.hypot(this.joyVec.x, this.joyVec.y);
     const dead = 0.12;
     if (jm < dead) {
@@ -218,7 +251,7 @@ export class Input {
     const scaled = Math.min(1, (jm - dead) / (1 - dead));
     this.moveX = (this.joyVec.x / jm) * scaled;
     this.moveY = (this.joyVec.y / jm) * scaled;
-    this.run = scaled > 0.8;
+    this.run = this.runToggle;
   }
 
   consumeJump(): boolean {

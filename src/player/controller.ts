@@ -4,8 +4,9 @@ import { DETAIL } from '../world/terrain';
 
 // Kinematic third-person controller: walk / run / jump with terrain + box collision.
 
-export const WALK_SPEED = 2.6;
-export const RUN_SPEED = 6.4;
+export const WALK_SPEED = 2.9;
+/** about twice walking speed; no stamina limit */
+export const RUN_SPEED = 6.0;
 const GRAVITY = 18;
 const JUMP_SPEED = 7.2; // apex ≈ 1.45 m
 const STEP = 0.5; // max auto step-up
@@ -60,8 +61,11 @@ export class PlayerController {
     const dl = Math.hypot(dx, dz);
     if (dl > 1e-4) { dx /= dl; dz /= dl; }
 
-    const target = mag > 0.01 ? (run ? RUN_SPEED : WALK_SPEED * Math.min(1, mag / 0.8)) : 0;
-    const accel = this.grounded ? 14 : 4;
+    const analog = Math.min(1, mag / 0.8);
+    const target = mag > 0.01 ? (run ? RUN_SPEED : WALK_SPEED) * analog : 0;
+    // speeding up into a run is a little gentler than walking or stopping (smooth transitions)
+    const speedingUp = target * target > this.vel.x * this.vel.x + this.vel.z * this.vel.z + 0.5;
+    const accel = this.grounded ? (speedingUp && run ? 9 : 14) : 4;
     const tvx = dx * target;
     const tvz = dz * target;
     const k = 1 - Math.exp(-accel * dt);
@@ -110,8 +114,10 @@ export class PlayerController {
         this.grounded = false;
         this.vel.y = 0;
       } else {
-        // follow slopes and steps (up or down)
-        this.pos.y += (ground - this.pos.y) * Math.min(1, dt * 22);
+        // follow slopes and steps (up or down); descend a little faster so running downhill
+        // stays glued to the ground instead of skipping off every step
+        const rate = ground < this.pos.y ? 30 : 22;
+        this.pos.y += (ground - this.pos.y) * Math.min(1, dt * rate);
         if (Math.abs(ground - this.pos.y) < 0.02) this.pos.y = ground;
         this.vel.y = 0;
         this.airTime = 0;

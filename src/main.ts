@@ -83,6 +83,7 @@ async function boot() {
   const audio = new Ambience();
   explorer.onFootstep = (s) => audio.footstep(s);
   if (input.isTouch) document.body.classList.add('touch');
+  input.onRunToggle = (on) => { if (!input.isTouch) adventure.toast(on ? 'Running (R to walk)' : 'Walking (R to run)'); };
 
   // Milestone C adventure: restores the local save (position, coins, puzzle, journal, era).
   const adventure = new Adventure({ scene, world, site, env, player, camera, input, audio, explorerRoot: explorer.root });
@@ -354,6 +355,30 @@ async function boot() {
         maxY = Math.max(maxY, player.pos.y);
       }
       return { x: player.pos.x, y: player.pos.y, z: player.pos.z, maxY, grounded: player.grounded };
+    },
+    /**
+     * Deterministic travel along a list of [x, z] waypoints (tests): steers the camera behind each
+     * leg and pushes the stick forward. Reports time taken, airborne frames and ground bounce.
+     */
+    travel: (pts: Array<[number, number]>, run: boolean, maxSeconds = 240) => {
+      let i = 0, t = 0, air = 0, maxAirRun = 0, airRun = 0, bounce = 0, lastY = player.pos.y, lastVy = 0, respawns = 0;
+      const step = 1 / 60;
+      while (i < pts.length && t < maxSeconds) {
+        const [tx, tz] = pts[i];
+        const dx = tx - player.pos.x, dz = tz - player.pos.z;
+        if (Math.hypot(dx, dz) < 1.2) { i++; continue; }
+        camera.setBehind(Math.atan2(dx, dz));
+        const before = player.safe.clone();
+        player.update(step, 0, 1, run, false, camera.yaw);
+        if (player.pos.equals(before) && !player.grounded) respawns++;
+        t += step;
+        if (!player.grounded) { air++; airRun++; maxAirRun = Math.max(maxAirRun, airRun); } else airRun = 0;
+        // vertical velocity sign flips while grounded = bouncing
+        const vy = (player.pos.y - lastY) / step;
+        if (player.grounded && Math.sign(vy) !== Math.sign(lastVy) && Math.abs(vy - lastVy) > 3) bounce++;
+        lastY = player.pos.y; lastVy = vy;
+      }
+      return { arrived: i >= pts.length, seconds: t, airFrames: air, longestAir: maxAirRun, bounces: bounce, respawns, x: player.pos.x, z: player.pos.z };
     },
     ready: true,
   };

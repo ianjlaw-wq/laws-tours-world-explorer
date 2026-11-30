@@ -59,6 +59,8 @@ export class Explorer {
   private armR: TransformNode;
   private elbowL: TransformNode;
   private elbowR: TransformNode;
+  /** backpack (explorer only): bounces and sways when running */
+  private pack: TransformNode | null = null;
   private phase = 0;
   private lastStepSign = 1;
   private lastHeading = 0;
@@ -160,20 +162,24 @@ export class Explorer {
       add(MeshBuilder.CreateCylinder('crease', { height: 0.02, diameterTop: 0.12, diameterBottom: 0.2, tessellation: 20 }, scene), this.head, hat, 0, 0.35, 0).scaling.set(1, 1, 1.12);
       add(MeshBuilder.CreateCylinder('band', { height: 0.03, diameter: 0.252, tessellation: 24 }, scene), this.head, leather, 0, 0.235, 0).scaling.set(1, 1, 1.12);
 
-      // Rucksack (on the back = local -Z): rounded body, flap, side pockets, bedroll, straps
-      const bag = add(cap('pack', 0.52, 0.16), this.chest, pack, 0, 0.12, -0.24);
+      // Rucksack (on the back = local -Z): rounded body, flap, side pockets, bedroll, straps.
+      // Its own joint (pivot at the shoulder straps) so it can bounce when running.
+      const pk = node('pack', this.chest, 0, 0.36, -0.14);
+      this.pack = pk;
+      const P = (m: Mesh) => { m.parent = pk; m.position.y -= 0.36; m.position.z += 0.14; return m; };
+      const bag = P(add(cap('pack', 0.52, 0.16), this.chest, pack, 0, 0.12, -0.24));
       bag.scaling.set(1.2, 1, 0.68);
-      const flap = add(cap('flap', 0.26, 0.12), this.chest, leather, 0, 0.32, -0.25);
+      const flap = P(add(cap('flap', 0.26, 0.12), this.chest, leather, 0, 0.32, -0.25));
       flap.rotation.z = Math.PI / 2;
       flap.scaling.set(0.55, 1.35, 0.9);
       for (const sx of [-1, 1]) {
-        const sp = add(cap('sidePocket', 0.24, 0.07), this.chest, pack, sx * 0.205, 0.04, -0.24);
+        const sp = P(add(cap('sidePocket', 0.24, 0.07), this.chest, pack, sx * 0.205, 0.04, -0.24));
         sp.scaling.set(0.8, 1, 1);
         add(MeshBuilder.CreateBox('strap', { width: 0.05, height: 0.42, depth: 0.025 }, scene), this.chest, leather, sx * 0.1, 0.17, 0.14);
         add(MeshBuilder.CreateBox('strapTop', { width: 0.05, height: 0.025, depth: 0.32 }, scene), this.chest, leather, sx * 0.1, 0.38, -0.02);
-        add(MeshBuilder.CreateBox('rollStrap', { width: 0.03, height: 0.16, depth: 0.16 }, scene), this.chest, leather, sx * 0.12, 0.46, -0.22);
+        P(add(MeshBuilder.CreateBox('rollStrap', { width: 0.03, height: 0.16, depth: 0.16 }, scene), this.chest, leather, sx * 0.12, 0.46, -0.22));
       }
-      const bed = add(MeshBuilder.CreateCylinder('bedroll', { height: 0.5, diameter: 0.14, tessellation: 16 }, scene), this.chest, roll, 0, 0.46, -0.22);
+      const bed = P(add(MeshBuilder.CreateCylinder('bedroll', { height: 0.5, diameter: 0.14, tessellation: 16 }, scene), this.chest, roll, 0, 0.46, -0.22));
       bed.rotation.z = Math.PI / 2;
       add(MeshBuilder.CreateCylinder('bottle', { height: 0.2, diameter: 0.075, tessellation: 12 }, scene), this.torso, metal, 0.2, -0.05, -0.05);
     } else {
@@ -278,7 +284,7 @@ export class Explorer {
     const mv = this.moveS;
     const rb = this.runBlendS;
 
-    const cadence = 1.75 + speed * 0.5;
+    const cadence = 1.75 + Math.min(speed, 3) * 0.5 + Math.max(0, speed - 3) * 0.3;
     if (speed > 0.05) this.phase += dt * cadence * Math.PI;
     const ph = this.phase;
     const sw = Math.sin(ph);
@@ -330,6 +336,11 @@ export class Explorer {
       this.set(this.head, 'y', sw * 0.1 * mv + Math.sin(time * 0.3) * 0.35 * idleT * Math.max(0, Math.sin(time * 0.13)), 4);
       this.set(this.head, 'x', -rb * 0.12 - this.landing * 0.1);
 
+      // backpack: lags the body's bounce and swings with the stride, more when running
+      if (this.pack) {
+        this.set(this.pack, 'x', (-0.05 - Math.abs(cw) * 0.12 * rb) * mv + this.landing * 0.25, 14);
+        this.set(this.pack, 'z', sw * (0.03 + 0.06 * rb) * mv, 10);
+      }
       const sign = Math.sign(sw);
       if (mv > 0.25 && sign !== this.lastStepSign) {
         this.lastStepSign = sign;
@@ -351,6 +362,7 @@ export class Explorer {
       this.set(this.elbowL, 'x', -0.6, 10);
       this.set(this.elbowR, 'x', -0.6, 10);
       this.set(this.torso, 'x', 0.12, 10);
+      if (this.pack) this.set(this.pack, 'x', vy > 0 ? 0.12 : -0.22, 8);
       this.hips.position.y = damp(this.hips.position.y, 0.96, 12, dt);
     }
     if (grounded && (this.wave > 0.01 || this.talk > 0.01)) {
